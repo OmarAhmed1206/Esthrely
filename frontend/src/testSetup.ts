@@ -1,1 +1,1 @@
-// Placeholder - Frontend Owner
+import "@testing-library/jest-dom/vitest";

@@ -1,1 +1,364 @@
-// Placeholder - Frontend Owner
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+  useNavigate,
+  useParams,
+} from "react-router-dom";
+import {
+  clearToken,
+  getBudget,
+  getMe,
+  getToken,
+  listConversations,
+  listMemories,
+} from "./api";
+import Sidebar from "./components/Sidebar";
+import LoginPage from "./pages/LoginPage";
+import OrdersPage from "./pages/OrdersPage";
+import SettingsPage, {
+  applyUiPreferences,
+  loadUiPreferences,
+} from "./pages/SettingsPage";
+import ShoppingPage from "./pages/ShoppingPage";
+import type { ActiveMemory, Budget, Conversation, User } from "./types";
+
+function AmbientBackdrop() {
+  const glowRef = useRef<HTMLDivElement | null>(null);
+  const trailRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = glowRef.current;
+    const trail = trailRef.current;
+    if (!el || !trail || typeof window.matchMedia !== "function") return;
+
+    const coarseQuery = window.matchMedia("(pointer: coarse)");
+    const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (coarseQuery.matches || motionQuery.matches) return;
+
+    let targetX = window.innerWidth / 2;
+    let targetY = window.innerHeight / 2;
+    let currentX = targetX;
+    let currentY = targetY;
+    let trailX = targetX;
+    let trailY = targetY;
+    let velX = 0;
+    let velY = 0;
+    let trailVelX = 0;
+    let trailVelY = 0;
+    let rafId = 0;
+    let visible = false;
+
+    const tick = () => {
+      const dx = targetX - currentX;
+      const dy = targetY - currentY;
+      velX = velX * 0.74 + dx * 0.12;
+      velY = velY * 0.74 + dy * 0.12;
+      currentX += velX;
+      currentY += velY;
+
+      const tdx = currentX - trailX;
+      const tdy = currentY - trailY;
+      trailVelX = trailVelX * 0.84 + tdx * 0.048;
+      trailVelY = trailVelY * 0.84 + tdy * 0.048;
+      trailX += trailVelX;
+      trailY += trailVelY;
+
+      const speed = Math.min(Math.hypot(velX, velY), 38);
+      const angle = Math.atan2(velY, velX) * (180 / Math.PI);
+      const stretch = 1 + speed * 0.018;
+      const squash = 1 - speed * 0.008;
+
+      el.style.transform = `translate3d(${currentX}px, ${currentY}px, 0) rotate(${angle.toFixed(1)}deg) scale(${stretch.toFixed(3)}, ${squash.toFixed(3)})`;
+      trail.style.transform = `translate3d(${trailX}px, ${trailY}px, 0)`;
+
+      const moving =
+        Math.abs(dx) > 0.25 ||
+        Math.abs(dy) > 0.25 ||
+        Math.abs(tdx) > 0.25 ||
+        Math.abs(tdy) > 0.25 ||
+        Math.abs(velX) > 0.1 ||
+        Math.abs(velY) > 0.1 ||
+        Math.abs(trailVelX) > 0.1 ||
+        Math.abs(trailVelY) > 0.1;
+
+      if (moving) {
+        rafId = window.requestAnimationFrame(tick);
+      } else {
+        el.style.transform = `translate3d(${currentX}px, ${currentY}px, 0) scale(1, 1)`;
+        rafId = 0;
+      }
+    };
+
+    const getBaseOpacity = () => {
+      const raw = document.documentElement.dataset.cursorGlowOpacity;
+      const parsed = raw ? Number.parseFloat(raw) : 0.78;
+      return Number.isFinite(parsed) ? parsed : 0.78;
+    };
+
+    const onMouseMove = (e: MouseEvent) => {
+      targetX = e.clientX;
+      targetY = e.clientY;
+      const op = getBaseOpacity();
+      if (!visible) {
+        visible = true;
+        currentX = targetX;
+        currentY = targetY;
+        trailX = targetX;
+        trailY = targetY;
+      }
+      el.style.opacity = String(op);
+      trail.style.opacity = String(Math.max(0, op - 0.04));
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    const onMouseLeave = () => {
+      visible = false;
+      el.style.opacity = "0";
+      trail.style.opacity = "0";
+    };
+
+    window.addEventListener("mousemove", onMouseMove, { passive: true });
+    document.addEventListener("mouseleave", onMouseLeave);
+
+    return () => {
+      window.removeEventListener("mousemove", onMouseMove);
+      document.removeEventListener("mouseleave", onMouseLeave);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, []);
+
+  return (
+    <>
+      <div className="aurora-bg" aria-hidden="true">
+        <div className="aurora-blob aurora-blob-1" />
+        <div className="aurora-blob aurora-blob-2" />
+        <div className="aurora-blob aurora-blob-3" />
+      </div>
+      <div ref={trailRef} className="cursor-glow-trail" aria-hidden="true" />
+      <div ref={glowRef} className="cursor-glow" aria-hidden="true" />
+    </>
+  );
+}
+
+function WorkspaceShell({
+  view,
+  forceDraft = false,
+}: {
+  view: "shopping" | "settings" | "orders";
+  forceDraft?: boolean;
+}) {
+  const navigate = useNavigate();
+  const { conversationId } = useParams<{ conversationId?: string }>();
+
+  const [user, setUser] = useState<User | null>(null);
+  const [budget, setBudget] = useState<Budget | null>(null);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [memories, setMemories] = useState<ActiveMemory[]>([]);
+  const [memoriesLoading, setMemoriesLoading] = useState(true);
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [newConvCooldown, setNewConvCooldown] = useState(false);
+  const cooldownTimerRef = useRef<number | null>(null);
+
+  const refreshConversations = useCallback(async () => {
+    const convs = await listConversations();
+    setConversations(convs);
+    return convs;
+  }, []);
+
+  const refreshMemories = useCallback(async () => {
+    setMemoriesLoading(true);
+    try {
+      const mems = await listMemories();
+      setMemories(mems);
+    } finally {
+      setMemoriesLoading(false);
+    }
+  }, []);
+
+  const refreshBudget = useCallback(async () => {
+    const b = await getBudget();
+    setBudget(b);
+  }, []);
+
+  useEffect(() => {
+    if (!getToken()) return;
+    let active = true;
+
+    Promise.all([getMe(), getBudget(), listConversations(), listMemories()])
+      .then(([u, b, convs, mems]) => {
+        if (!active) return;
+        setUser(u);
+        setBudget(b);
+        setConversations(convs);
+        setMemories(mems);
+      })
+      .catch(() => {
+        // 401 handled globally by shopwise:unauthorized
+      })
+      .finally(() => {
+        if (active) setMemoriesLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (cooldownTimerRef.current !== null) {
+        window.clearTimeout(cooldownTimerRef.current);
+      }
+    };
+  }, []);
+
+  if (!getToken()) {
+    return <Navigate to="/login" replace />;
+  }
+
+  const handleNewConversation = () => {
+    if (newConvCooldown) return;
+    setNewConvCooldown(true);
+    if (cooldownTimerRef.current !== null) {
+      window.clearTimeout(cooldownTimerRef.current);
+    }
+    cooldownTimerRef.current = window.setTimeout(() => {
+      setNewConvCooldown(false);
+      cooldownTimerRef.current = null;
+    }, 1500);
+    navigate("/shopping");
+  };
+
+  const activeConversationId =
+    view === "shopping" && !forceDraft
+      ? conversationId ?? conversations[0]?.id
+      : undefined;
+
+  return (
+    <div className="workspace-shell">
+      <Sidebar
+        user={user}
+        budget={budget}
+        conversations={conversations}
+        activeConversationId={activeConversationId}
+        memories={memories}
+        memoriesLoading={memoriesLoading}
+        onRefreshMemories={refreshMemories}
+        onNewConversation={handleNewConversation}
+        newConversationCooldown={newConvCooldown}
+        collapsed={collapsed}
+        onToggleCollapse={() => setCollapsed((c) => !c)}
+        mobileOpen={mobileOpen}
+        onCloseMobile={() => setMobileOpen(false)}
+      />
+
+      <main className="workspace-main">
+        {view === "shopping" && (
+          <ShoppingPage
+            conversationId={activeConversationId}
+            conversations={conversations}
+            budget={budget}
+            onRefreshConversations={refreshConversations}
+            onRefreshMemories={refreshMemories}
+            onRefreshBudget={refreshBudget}
+            onOpenMobileSidebar={() => setMobileOpen(true)}
+          />
+        )}
+
+        {view === "settings" && (
+          <div className="workspace-scroll-page">
+            <div className="workspace-topbar">
+              <button
+                type="button"
+                className="mobile-menu-btn"
+                aria-label="Open menu"
+                onClick={() => setMobileOpen(true)}
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                  <line x1="3" y1="6" x2="21" y2="6" />
+                  <line x1="3" y1="12" x2="21" y2="12" />
+                  <line x1="3" y1="18" x2="21" y2="18" />
+                </svg>
+              </button>
+              <span className="topbar-title">Settings</span>
+            </div>
+            <SettingsPage onBudgetChanged={(b) => setBudget(b)} />
+          </div>
+        )}
+
+        {view === "orders" && (
+          <div className="workspace-scroll-page">
+            <div className="workspace-topbar">
+              <button
+                type="button"
+                className="mobile-menu-btn"
+                aria-label="Open menu"
+                onClick={() => setMobileOpen(true)}
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                  <line x1="3" y1="6" x2="21" y2="6" />
+                  <line x1="3" y1="12" x2="21" y2="12" />
+                  <line x1="3" y1="18" x2="21" y2="18" />
+                </svg>
+              </button>
+              <span className="topbar-title">Orders</span>
+            </div>
+            <OrdersPage />
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
+
+export function AppRoutes() {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    applyUiPreferences(loadUiPreferences());
+    const onUnauthorized = () => {
+      clearToken();
+      navigate("/login", { replace: true });
+    };
+    window.addEventListener("shopwise:unauthorized", onUnauthorized);
+    return () => {
+      window.removeEventListener("shopwise:unauthorized", onUnauthorized);
+    };
+  }, [navigate]);
+
+  return (
+    <>
+      <AmbientBackdrop />
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/" element={<WorkspaceShell view="shopping" />} />
+        <Route
+          path="/shopping"
+          element={<WorkspaceShell view="shopping" forceDraft />}
+        />
+        <Route
+          path="/shopping/:conversationId"
+          element={<WorkspaceShell view="shopping" />}
+        />
+        <Route path="/settings" element={<WorkspaceShell view="settings" />} />
+        <Route path="/orders" element={<WorkspaceShell view="orders" />} />
+        <Route path="/memory" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </>
+  );
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <AppRoutes />
+    </BrowserRouter>
+  );
+}
