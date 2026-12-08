@@ -1,0 +1,1 @@
+"""ShopWise AI database package."""

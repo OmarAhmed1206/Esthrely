@@ -1,1 +1,23 @@
-[]
+[
+  {
+    "id": "00000000-0000-4000-8000-0000000000a1",
+    "name": "DemoMart",
+    "delivery_fee": "60.00",
+    "is_simulated": true,
+    "is_active": true
+  },
+  {
+    "id": "00000000-0000-4000-8000-0000000000a2",
+    "name": "SportZone",
+    "delivery_fee": "80.00",
+    "is_simulated": true,
+    "is_active": true
+  },
+  {
+    "id": "00000000-0000-4000-8000-0000000000a3",
+    "name": "RunnerHub",
+    "delivery_fee": "50.00",
+    "is_simulated": true,
+    "is_active": true
+  }
+]

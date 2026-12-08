@@ -1,1 +1,242 @@
-# Placeholder - Backend Owner
+"""Shopping request lifecycle, SSE streaming, and simulated checkout."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections.abc import AsyncIterator
+from decimal import Decimal
+from typing import Any
+from uuid import UUID
+
+from fastapi import HTTPException, Request, status
+from fastapi.responses import StreamingResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from backend.config import get_settings
+from backend.schemas import (
+    EMPTY_RESULT,
+    ApproveOut,
+    RejectOut,
+    ShoppingRequestAccepted,
+    ShoppingRequestCreate,
+    ShoppingResultOut,
+)
+from database import repositories as repo
+from database.connection import get_sessionmaker
+from database.models import ShoppingRequest
+
+logger = logging.getLogger(__name__)
+
+_TERMINAL_STATUSES = {
+    "awaiting_approval",
+    "infeasible",
+    "completed",
+    "failed",
+    "approved",
+    "rejected",
+}
+
+
+async def start_request(
+    session: AsyncSession, user_id: UUID, body: ShoppingRequestCreate
+) -> ShoppingRequestAccepted:
+    budget = await repo.get_active_budget(session, user_id)
+    if budget is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Set a budget before shopping",
+        )
+
+    if body.conversation_id is None:
+        conv = await repo.create_conversation(session, user_id, body.message[:60])
+    else:
+        conv = await repo.get_conversation(session, user_id, body.conversation_id)
+        if conv is None:
+            raise repo.NotFoundError("Conversation not found")
+
+    await repo.add_message(session, user_id, conv.id, "user", body.message)
+    req = await repo.create_shopping_request(session, user_id, conv.id, body.message)
+    await session.commit()
+
+    return ShoppingRequestAccepted(
+        request_id=req.id,
+        conversation_id=conv.id,
+        status=req.status,
+        events_url=f"/api/v1/shopping-requests/{req.id}/events",
+    )
+
+
+async def run_graph(request_id: UUID, user_id: UUID) -> None:
+    from backend.agent import build_graph
+
+    sessionmaker = get_sessionmaker()
+    async with sessionmaker() as session:
+        req = await repo.get_shopping_request(session, user_id, request_id)
+        if req is None:
+            return
+        await repo.update_shopping_request(session, user_id, request_id, status="running")
+        await session.commit()
+        conversation_id = req.conversation_id
+        message = req.message
+
+    try:
+        graph = build_graph()
+        initial_state: dict[str, Any] = {
+            "user_id": str(user_id),
+            "request_id": str(request_id),
+            "conversation_id": str(conversation_id),
+            "message": message,
+            "replan_count": 0,
+            "replan_log": [],
+            "relaxed_keys": [],
+            "candidate_offers": [],
+        }
+        await graph.ainvoke(initial_state, config={"recursion_limit": 40})
+    except Exception:
+        logger.exception("Graph execution failed for request_id=%s", request_id)
+        async with sessionmaker() as session:
+            fail_result = dict(EMPTY_RESULT)
+            fail_result["ai_mode"] = "mock" if get_settings().ai_mock_mode else "live"
+            fail_result["error_message"] = (
+                "The request could not be completed. Please try again."
+            )
+            await repo.update_shopping_request(
+                session,
+                user_id,
+                request_id,
+                status="failed",
+                approval_status="not_needed",
+                result=fail_result,
+            )
+            await session.commit()
+
+
+def build_result_view(req: ShoppingRequest) -> ShoppingResultOut:
+    merged = dict(EMPTY_RESULT)
+    merged["ai_mode"] = "mock" if get_settings().ai_mock_mode else "live"
+    if req.result:
+        merged.update(req.result)
+    merged["request_id"] = req.id
+    merged["conversation_id"] = req.conversation_id
+    merged["status"] = req.status
+    merged["approval_status"] = req.approval_status
+    merged["created_at"] = req.created_at
+    return ShoppingResultOut.model_validate(merged)
+
+
+async def approve_request(
+    session: AsyncSession, user_id: UUID, request_id: UUID
+) -> ApproveOut:
+    order = await repo.create_order_for_request(session, user_id, request_id)
+    budget = await repo.get_active_budget(session, user_id)
+    await session.commit()
+    remaining = (
+        Decimal(budget.amount) - Decimal(budget.spent_amount)
+        if budget is not None
+        else Decimal("0.00")
+    )
+    return ApproveOut(
+        order_id=order.id,
+        request_id=order.request_id,
+        status=order.status,
+        item_subtotal=Decimal(order.item_subtotal),
+        delivery_total=Decimal(order.delivery_total),
+        total=Decimal(order.total),
+        currency=order.currency,
+        budget_remaining=remaining,
+    )
+
+
+async def reject_request(
+    session: AsyncSession, user_id: UUID, request_id: UUID
+) -> RejectOut:
+    req = await repo.reject_shopping_request(session, user_id, request_id)
+    await session.commit()
+    return RejectOut(request_id=req.id, status=req.status)
+
+
+def _parse_last_event_id(raw: str | None) -> int:
+    if raw is None or raw == "":
+        return 0
+    try:
+        val = int(raw)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid Last-Event-ID header",
+        ) from exc
+    if val < 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Last-Event-ID must be a non-negative integer",
+        )
+    return val
+
+
+async def stream_events(
+    request: Request,
+    session: AsyncSession,
+    user_id: UUID,
+    request_id: UUID,
+) -> StreamingResponse:
+    req = await repo.get_shopping_request(session, user_id, request_id)
+    if req is None:
+        raise repo.NotFoundError("Shopping request not found")
+
+    cursor = _parse_last_event_id(request.headers.get("Last-Event-ID"))
+    sessionmaker = get_sessionmaker()
+
+    async def _event_generator() -> AsyncIterator[str]:
+        nonlocal cursor
+        elapsed_since_keepalive = 0.0
+        while True:
+            if await request.is_disconnected():
+                break
+
+            async with sessionmaker() as poll_session:
+                events = await repo.list_request_events_after(
+                    poll_session, user_id, request_id, cursor
+                )
+                current_req = await repo.get_shopping_request(
+                    poll_session, user_id, request_id
+                )
+
+            for ev in events:
+                cursor = ev.sequence_no
+                payload = {
+                    "request_id": str(ev.request_id),
+                    "sequence_no": ev.sequence_no,
+                    "node": ev.node,
+                    "status": ev.status,
+                    "message": ev.message,
+                    "replan_attempt": ev.replan_attempt,
+                    "created_at": ev.created_at.isoformat(),
+                }
+                yield (
+                    f"id: {ev.sequence_no}\n"
+                    f"event: progress\n"
+                    f"data: {json.dumps(payload)}\n\n"
+                )
+                elapsed_since_keepalive = 0.0
+
+            if current_req is not None and current_req.status in _TERMINAL_STATUSES:
+                done_payload = {
+                    "request_id": str(request_id),
+                    "status": current_req.status,
+                }
+                yield f"event: done\ndata: {json.dumps(done_payload)}\n\n"
+                break
+
+            await asyncio.sleep(0.5)
+            elapsed_since_keepalive += 0.5
+            if elapsed_since_keepalive >= 15.0:
+                yield ": keep-alive\n\n"
+                elapsed_since_keepalive = 0.0
+
+    return StreamingResponse(
+        _event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

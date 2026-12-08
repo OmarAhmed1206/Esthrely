@@ -1,1 +1,134 @@
-[]
+[
+  {
+    "id": "00000000-0000-4000-8000-000000000101",
+    "product_id": "00000000-0000-4000-8000-0000000000b1",
+    "store_id": "00000000-0000-4000-8000-0000000000a1",
+    "price": "2490.00",
+    "currency": "EGP",
+    "variant": {"size": "43", "size_system": "EU", "color": "black"},
+    "stock_status": "in_stock",
+    "product_url": "demo://demomart/runfalcon-5",
+    "checked_at": "2026-12-07T09:00:00Z",
+    "is_active": true
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000102",
+    "product_id": "00000000-0000-4000-8000-0000000000b1",
+    "store_id": "00000000-0000-4000-8000-0000000000a2",
+    "price": "2440.00",
+    "currency": "EGP",
+    "variant": {"size": "43", "size_system": "EU", "color": "black"},
+    "stock_status": "in_stock",
+    "product_url": "demo://sportzone/runfalcon-5",
+    "checked_at": "2026-12-07T09:00:00Z",
+    "is_active": true
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000103",
+    "product_id": "00000000-0000-4000-8000-0000000000b2",
+    "store_id": "00000000-0000-4000-8000-0000000000a2",
+    "price": "1990.00",
+    "currency": "EGP",
+    "variant": {"size": "43", "size_system": "EU", "color": "black"},
+    "stock_status": "in_stock",
+    "product_url": "demo://sportzone/flyer-runner",
+    "checked_at": "2026-12-07T09:00:00Z",
+    "is_active": true
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000104",
+    "product_id": "00000000-0000-4000-8000-0000000000b2",
+    "store_id": "00000000-0000-4000-8000-0000000000a3",
+    "price": "2040.00",
+    "currency": "EGP",
+    "variant": {"size": "43", "size_system": "EU", "color": "black"},
+    "stock_status": "in_stock",
+    "product_url": "demo://runnerhub/flyer-runner",
+    "checked_at": "2026-12-07T09:00:00Z",
+    "is_active": true
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000105",
+    "product_id": "00000000-0000-4000-8000-0000000000b3",
+    "store_id": "00000000-0000-4000-8000-0000000000a3",
+    "price": "2025.00",
+    "currency": "EGP",
+    "variant": {"size": "43", "size_system": "EU", "color": "black"},
+    "stock_status": "in_stock",
+    "product_url": "demo://runnerhub/520",
+    "checked_at": "2026-12-07T09:00:00Z",
+    "is_active": true
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000106",
+    "product_id": "00000000-0000-4000-8000-0000000000b2",
+    "store_id": "00000000-0000-4000-8000-0000000000a1",
+    "price": "1850.00",
+    "currency": "EGP",
+    "variant": {"size": "43", "size_system": "EU", "color": "black"},
+    "stock_status": "out_of_stock",
+    "product_url": "demo://demomart/flyer-runner",
+    "checked_at": "2026-12-07T09:00:00Z",
+    "is_active": true
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000107",
+    "product_id": "00000000-0000-4000-8000-0000000000b3",
+    "store_id": "00000000-0000-4000-8000-0000000000a1",
+    "price": "1900.00",
+    "currency": "EGP",
+    "variant": {"size": "43", "size_system": "EU", "color": "black"},
+    "stock_status": "unknown",
+    "product_url": "demo://demomart/520",
+    "checked_at": "2026-12-07T09:00:00Z",
+    "is_active": true
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000108",
+    "product_id": "00000000-0000-4000-8000-0000000000b2",
+    "store_id": "00000000-0000-4000-8000-0000000000a2",
+    "price": "1700.00",
+    "currency": "EGP",
+    "variant": {"size": "42", "size_system": "EU", "color": "black"},
+    "stock_status": "in_stock",
+    "product_url": "demo://sportzone/flyer-runner-eu42",
+    "checked_at": "2026-12-07T09:00:00Z",
+    "is_active": true
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000109",
+    "product_id": "00000000-0000-4000-8000-0000000000b1",
+    "store_id": "00000000-0000-4000-8000-0000000000a3",
+    "price": "1800.00",
+    "currency": "EGP",
+    "variant": {"size": "43", "size_system": "EU", "color": "white"},
+    "stock_status": "in_stock",
+    "product_url": "demo://runnerhub/runfalcon-5-white",
+    "checked_at": "2026-12-07T09:00:00Z",
+    "is_active": true
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000110",
+    "product_id": "00000000-0000-4000-8000-0000000000b2",
+    "store_id": "00000000-0000-4000-8000-0000000000a3",
+    "price": "1990.00",
+    "currency": "EGP",
+    "variant": {"size": "9", "size_system": "US", "color": "black"},
+    "stock_status": "in_stock",
+    "product_url": "demo://runnerhub/flyer-runner-us9",
+    "checked_at": "2026-12-07T09:00:00Z",
+    "is_active": true
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000111",
+    "product_id": "00000000-0000-4000-8000-0000000000b2",
+    "store_id": "00000000-0000-4000-8000-0000000000a2",
+    "price": "1500.00",
+    "currency": "EGP",
+    "variant": {"size": "43", "size_system": "EU", "color": "black"},
+    "stock_status": "in_stock",
+    "product_url": "demo://sportzone/flyer-runner-inactive",
+    "checked_at": "2026-12-07T09:00:00Z",
+    "is_active": false
+  }
+]

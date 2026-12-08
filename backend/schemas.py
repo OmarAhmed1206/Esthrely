@@ -1,1 +1,289 @@
-# Placeholder - Backend Owner
+"""Pydantic v2 API schemas for ShopWise AI."""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Annotated, Any, Generic, Literal, TypeVar
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, PlainSerializer, model_validator
+
+Money = Annotated[
+    Decimal,
+    PlainSerializer(lambda v: f"{v:.2f}", return_type=str, when_used="json"),
+]
+
+T = TypeVar("T")
+
+
+class ItemsOut(BaseModel, Generic[T]):
+    items: list[T]
+
+
+class RegisterRequest(BaseModel):
+    display_name: str = Field(min_length=1, max_length=120)
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    email: str
+    display_name: str
+
+
+class AuthResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserOut
+
+
+class ProfileIO(BaseModel):
+    preferred_language: Literal["en", "ar", "franco"]
+
+
+class BudgetWrite(BaseModel):
+    budget_type: str
+    amount: Decimal
+    currency: str = "EGP"
+    period_start: date | None = None
+    period_end: date | None = None
+
+    @model_validator(mode="after")
+    def _validate_one_time(self) -> BudgetWrite:
+        if self.budget_type != "one_time":
+            raise ValueError("Only one_time budgets are supported in this demo")
+        if self.amount <= Decimal("0"):
+            raise ValueError("Budget amount must be greater than 0")
+        if self.currency != "EGP":
+            raise ValueError("Only EGP currency is supported")
+        if self.period_start is not None or self.period_end is not None:
+            raise ValueError("period_start and period_end must be null")
+        return self
+
+
+class BudgetRead(BaseModel):
+    budget_type: str
+    amount: Money
+    spent_amount: Money
+    remaining_amount: Money
+    currency: str
+    period_start: date | None
+    period_end: date | None
+
+
+class ConversationCreate(BaseModel):
+    title: str | None = Field(default=None, max_length=160)
+
+
+class ConversationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    title: str
+    created_at: datetime
+
+
+class MessageOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    role: str
+    content: str
+    created_at: datetime
+
+
+class ShoppingRequestCreate(BaseModel):
+    conversation_id: UUID | None = None
+    message: str = Field(min_length=1, max_length=2000)
+
+
+class ShoppingRequestAccepted(BaseModel):
+    request_id: UUID
+    conversation_id: UUID
+    status: str
+    events_url: str
+
+
+class ShoppingRequestListItem(BaseModel):
+    request_id: UUID
+    conversation_id: UUID
+    message: str
+    status: str
+    approval_status: str
+    created_at: datetime
+
+
+class AppliedMemoryOut(BaseModel):
+    id: UUID
+    memory_key: str
+    label: str
+    constraint_type: str
+
+
+class ActiveMemoryOut(BaseModel):
+    id: UUID
+    memory_key: str
+    category: str
+    value: dict[str, Any]
+    constraint_type: str
+    label: str
+    source: str
+    consented_at: datetime
+    last_used_at: datetime | None
+
+
+class MemoryProposalOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    memory_key: str
+    category: str
+    value: dict[str, Any]
+    constraint_type: str
+    evidence_text: str
+    reason: str
+    status: str
+
+
+class MemoryUpdate(BaseModel):
+    value: dict[str, Any]
+    constraint_type: Literal["required", "preferred"]
+
+
+class CandidateOfferOut(BaseModel):
+    offer_id: UUID
+    product_id: UUID
+    product_name: str
+    brand: str
+    category: str
+    product_type: str
+    store_id: UUID
+    store_name: str
+    is_simulated: bool
+    price: Money
+    currency: str
+    delivery_fee: Money
+    total: Money
+    stock_status: str
+    variant: dict[str, Any]
+    product_url: str
+    search_pass: int
+    within_budget: bool
+    relevance_score: float | None = None
+    relevance_reason: str | None = None
+
+
+class ReplanLogEntry(BaseModel):
+    attempt: int
+    relaxed_preferences: list[str]
+    reason: str
+
+
+class ExplanationOut(BaseModel):
+    summary: str
+    selected_offer_reason: str
+    memory_used: list[str]
+    relaxed_preferences: list[str]
+    uncertainty: str | None = None
+
+
+class ShoppingResultOut(BaseModel):
+    request_id: UUID
+    conversation_id: UUID
+    status: str
+    approval_status: str
+    created_at: datetime
+    ai_mode: str
+    intent_summary: str | None = None
+    clarification_question: str | None = None
+    error_message: str | None = None
+    applied_memories: list[AppliedMemoryOut] = Field(default_factory=list)
+    ignored_memories: list[AppliedMemoryOut] = Field(default_factory=list)
+    memory_proposals: list[MemoryProposalOut] = Field(default_factory=list)
+    candidate_offers: list[CandidateOfferOut] = Field(default_factory=list)
+    selected_offer: dict[str, UUID] | None = None
+    replan_log: list[ReplanLogEntry] = Field(default_factory=list)
+    explanation: ExplanationOut | None = None
+    item_subtotal: Money | None = None
+    delivery_total: Money | None = None
+    grand_total: Money | None = None
+    budget_amount: Money | None = None
+    budget_spent: Money | None = None
+    budget_limit: Money | None = None
+    budget_remaining_before_order: Money | None = None
+    projected_remaining_after_order: Money | None = None
+    shortfall: Money | None = None
+    is_feasible: bool = False
+    currency: str | None = None
+
+
+EMPTY_RESULT: dict[str, Any] = {
+    "ai_mode": "live",
+    "intent_summary": None,
+    "clarification_question": None,
+    "error_message": None,
+    "applied_memories": [],
+    "ignored_memories": [],
+    "memory_proposals": [],
+    "candidate_offers": [],
+    "selected_offer": None,
+    "replan_log": [],
+    "explanation": None,
+    "item_subtotal": None,
+    "delivery_total": None,
+    "grand_total": None,
+    "budget_amount": None,
+    "budget_spent": None,
+    "budget_limit": None,
+    "budget_remaining_before_order": None,
+    "projected_remaining_after_order": None,
+    "shortfall": None,
+    "is_feasible": False,
+    "currency": None,
+}
+
+
+class ApproveOut(BaseModel):
+    order_id: UUID
+    request_id: UUID
+    status: str
+    item_subtotal: Money
+    delivery_total: Money
+    total: Money
+    currency: str
+    budget_remaining: Money
+
+
+class RejectOut(BaseModel):
+    request_id: UUID
+    status: str
+
+
+class OrderItemOut(BaseModel):
+    product_name: str
+    brand: str
+    store_name: str
+    variant: dict[str, Any]
+    quantity: int
+    price: Money
+
+
+class OrderOut(BaseModel):
+    order_id: UUID
+    request_id: UUID
+    status: str
+    item_subtotal: Money
+    delivery_total: Money
+    total: Money
+    currency: str
+    created_at: datetime
+    items: list[OrderItemOut]
