@@ -152,7 +152,67 @@ async def parse_intent(state: ShoppingState) -> tuple[dict[str, Any], str]:
         state.get("budget"),
         state.get("profile", {"preferred_language": "en"}),
     )
-    return {"intent": intent}, "Request understood"
+    updates: dict[str, Any] = {"intent": intent}
+    settings = get_settings()
+    allow_any = settings.allow_any_category or settings.catalog_provider in (
+        "web",
+        "serpapi",
+        "rapidapi",
+    )
+    if allow_any:
+        user_id = UUID(state["user_id"])
+        budget = state.get("budget")
+        explicit = getattr(intent, "explicit_budget", None)
+
+        if getattr(intent, "product_type", None) == "budget_setup" and explicit:
+            amt = Decimal(str(explicit))
+            sessionmaker = get_sessionmaker()
+            try:
+                async with sessionmaker() as s:
+                    saved = await repo.upsert_budget(s, user_id, "one_time", amt, "EGP", None, None)
+                    await s.commit()
+                spent = Decimal(saved.spent_amount)
+                rem = Decimal(saved.amount) - spent
+                updates["budget"] = {
+                    "budget_type": saved.budget_type,
+                    "amount": f"{Decimal(saved.amount):.2f}",
+                    "spent_amount": f"{spent:.2f}",
+                    "remaining_amount": f"{rem:.2f}",
+                    "currency": saved.currency,
+                }
+                reply = f"I have set your one-time budget to EGP {amt:,.2f}. What would you like to shop for?"
+            except repo.BudgetBelowSpent:
+                reply = f"Your new budget (EGP {amt:,.2f}) cannot be lower than what you have already spent."
+            updates["intent"] = intent.model_copy(update={"clarification_question": reply})
+        elif (
+            getattr(intent, "intent_type", None) == "shopping"
+            and not getattr(intent, "clarification_question", None)
+            and budget is None
+        ):
+            if explicit:
+                amt = Decimal(str(explicit))
+                sessionmaker = get_sessionmaker()
+                async with sessionmaker() as s:
+                    saved = await repo.upsert_budget(s, user_id, "one_time", amt, "EGP", None, None)
+                    await s.commit()
+                updates["budget"] = {
+                    "budget_type": saved.budget_type,
+                    "amount": f"{amt:.2f}",
+                    "spent_amount": "0.00",
+                    "remaining_amount": f"{amt:.2f}",
+                    "currency": saved.currency,
+                }
+            else:
+                updates["intent"] = intent.model_copy(
+                    update={
+                        "clarification_question": (
+                            "Before I search stores, I need your EGP budget! Tell me an amount right here "
+                            "(for example: 'Set my budget to 2000 EGP' or 'under 1500 EGP'), "
+                            "or set it yourself in Settings."
+                        )
+                    }
+                )
+    return updates, "Request understood"
 
 
 @traced("extract_memory_proposals", "Preparing memory proposals for your approval")
@@ -445,9 +505,16 @@ async def persist_result(state: ShoppingState) -> tuple[dict[str, Any], str]:
     res["ai_mode"] = "mock" if get_settings().ai_mock_mode else "live"
     res["intent_summary"] = getattr(intent, "summary", None)
 
+    settings = get_settings()
+    allow_any = settings.allow_any_category or settings.catalog_provider in (
+        "web",
+        "serpapi",
+        "rapidapi",
+    )
     clarification = getattr(intent, "clarification_question", None)
     if clarification or (
-        getattr(intent, "intent_type", None) == "shopping"
+        not allow_any
+        and getattr(intent, "intent_type", None) == "shopping"
         and getattr(intent, "product_type", None) not in (None, "running_shoe")
     ):
         q = clarification or "In this demo I can only search running shoes."

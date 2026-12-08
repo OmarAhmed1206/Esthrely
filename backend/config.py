@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173"
     ai_mock_mode: bool = False
     allow_any_category: bool = False
-    catalog_provider: Literal["seed", "serpapi", "rapidapi"] = "seed"
+    catalog_provider: Literal["seed", "web", "serpapi", "rapidapi"] = "seed"
     serpapi_api_key: str = ""
     rapidapi_key: str = ""
     rapidapi_host: str = "real-time-product-search.p.rapidapi.com"

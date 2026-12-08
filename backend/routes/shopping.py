@@ -16,6 +16,7 @@ from backend.schemas import (
     ItemsOut,
     MessageOut,
     RejectOut,
+    SelectOfferRequest,
     ShoppingRequestAccepted,
     ShoppingRequestCreate,
     ShoppingRequestListItem,
@@ -134,6 +135,21 @@ async def stream_shopping_request_events(
 ) -> StreamingResponse:
     return await shopping_service.stream_events(
         request, session, current_user.id, request_id
+    )
+
+
+@router.post(
+    "/shopping-requests/{request_id}/select-offer",
+    response_model=ShoppingResultOut,
+)
+async def select_shopping_offer(
+    request_id: UUID,
+    body: SelectOfferRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> ShoppingResultOut:
+    return await shopping_service.select_offer(
+        session, current_user.id, request_id, body.offer_id
     )
 
 

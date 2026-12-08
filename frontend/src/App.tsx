@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Component,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ErrorInfo,
+  type ReactNode,
+} from "react";
 import {
   BrowserRouter,
   Navigate,
@@ -24,6 +32,15 @@ import SettingsPage, {
 } from "./pages/SettingsPage";
 import ShoppingPage from "./pages/ShoppingPage";
 import type { ActiveMemory, Budget, Conversation, User } from "./types";
+
+const AURORA_DOTS = Array.from({ length: 22 }, (_, idx) => ({
+  id: idx,
+  left: `${((idx * 17 + 7) % 94) + 3}%`,
+  size: 4 + (idx % 4) * 2,
+  duration: `${14 + (idx % 6) * 3}s`,
+  delay: `${-(idx * 1.9)}s`,
+  driftX: `${((idx % 5) - 2) * 18}px`,
+}));
 
 function AmbientBackdrop() {
   const glowRef = useRef<HTMLDivElement | null>(null);
@@ -138,6 +155,24 @@ function AmbientBackdrop() {
         <div className="aurora-blob aurora-blob-1" />
         <div className="aurora-blob aurora-blob-2" />
         <div className="aurora-blob aurora-blob-3" />
+        <div className="aurora-dots-layer">
+          {AURORA_DOTS.map((dot) => (
+            <span
+              key={dot.id}
+              className="aurora-dot"
+              style={
+                {
+                  left: dot.left,
+                  width: `${dot.size}px`,
+                  height: `${dot.size}px`,
+                  animationDuration: dot.duration,
+                  animationDelay: dot.delay,
+                  "--dot-drift-x": dot.driftX,
+                } as React.CSSProperties
+              }
+            />
+          ))}
+        </div>
       </div>
       <div ref={trailRef} className="cursor-glow-trail" aria-hidden="true" />
       <div ref={glowRef} className="cursor-glow" aria-hidden="true" />
@@ -355,10 +390,71 @@ export function AppRoutes() {
   );
 }
 
+interface ErrorBoundaryState {
+  hasError: boolean;
+  message: string;
+}
+
+class AppErrorBoundary extends Component<
+  { children: ReactNode },
+  ErrorBoundaryState
+> {
+  state: ErrorBoundaryState = { hasError: false, message: "" };
+
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return {
+      hasError: true,
+      message: error.message || "Unexpected rendering error.",
+    };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("ShopWise UI error:", error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          style={{
+            minHeight: "100vh",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "24px",
+          }}
+        >
+          <div className="card form-stack" style={{ maxWidth: "460px" }}>
+            <h1 className="page-title">Something went wrong</h1>
+            <p className="muted" style={{ margin: 0 }}>
+              {this.state.message}
+            </p>
+            <div className="row-actions">
+              <button
+                type="button"
+                className="btn btn-primary btn-pill"
+                onClick={() => {
+                  this.setState({ hasError: false, message: "" });
+                  window.location.assign("/shopping");
+                }}
+              >
+                Reload workspace
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   return (
-    <BrowserRouter>
-      <AppRoutes />
-    </BrowserRouter>
+    <AppErrorBoundary>
+      <BrowserRouter>
+        <AppRoutes />
+      </BrowserRouter>
+    </AppErrorBoundary>
   );
 }

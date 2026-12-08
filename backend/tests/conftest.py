@@ -25,6 +25,8 @@ if not _TEST_DB_URL or not _DB_NAME.endswith("_test"):
 
 os.environ["DATABASE_URL"] = _TEST_DB_URL
 os.environ["AI_MOCK_MODE"] = "true"
+os.environ["ALLOW_ANY_CATEGORY"] = "false"
+os.environ["CATALOG_PROVIDER"] = "seed"
 os.environ["DB_USE_NULLPOOL"] = "1"
 os.environ.setdefault(
     "JWT_SECRET_KEY",

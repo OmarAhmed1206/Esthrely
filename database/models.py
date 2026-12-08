@@ -86,7 +86,7 @@ class UserProfile(Base):
     __tablename__ = "user_profiles"
     __table_args__ = (
         CheckConstraint(
-            "preferred_language IN ('en', 'ar', 'franco')",
+            "preferred_language IN ('en', 'ar', 'fr', 'de', 'ja')",
             name="preferred_language",
         ),
     )

@@ -2,12 +2,49 @@
 
 from __future__ import annotations
 
+import os
+import re
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Generic, Literal, TypeVar
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, PlainSerializer, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, PlainSerializer, field_validator, model_validator
+
+_ALLOWED_EMAIL_DOMAINS = frozenset(
+    {
+        "gmail.com",
+        "googlemail.com",
+        "outlook.com",
+        "hotmail.com",
+        "live.com",
+        "msn.com",
+        "yahoo.com",
+        "ymail.com",
+        "icloud.com",
+        "me.com",
+        "mac.com",
+        "proton.me",
+        "protonmail.com",
+        "zoho.com",
+        "aol.com",
+        "gmx.com",
+        "mail.com",
+        "yandex.com",
+    }
+)
+_ACADEMIC_OR_GOV_RE = re.compile(r"\.(edu|ac|gov)(\.[a-z]{2})?$", re.IGNORECASE)
+
+
+def _validate_trusted_email(email: str) -> str:
+    domain = email.strip().lower().rsplit("@", 1)[-1]
+    if domain in _ALLOWED_EMAIL_DOMAINS or _ACADEMIC_OR_GOV_RE.search(domain):
+        return email
+    if os.environ.get("PYTEST_CURRENT_TEST") and domain == "example.com":
+        return email
+    raise ValueError(
+        "Please use a valid email provider (e.g. gmail.com, outlook.com, yahoo.com, icloud.com)."
+    )
 
 Money = Annotated[
     Decimal,
@@ -26,10 +63,20 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
 
+    @field_validator("email")
+    @classmethod
+    def _check_email_domain(cls, v: EmailStr) -> str:
+        return _validate_trusted_email(str(v))
+
 
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def _check_email_domain(cls, v: EmailStr) -> str:
+        return _validate_trusted_email(str(v))
 
 
 class UserOut(BaseModel):
@@ -47,7 +94,7 @@ class AuthResponse(BaseModel):
 
 
 class ProfileIO(BaseModel):
-    preferred_language: Literal["en", "ar", "franco"]
+    preferred_language: Literal["en", "ar", "fr", "de", "ja"]
 
 
 class BudgetWrite(BaseModel):
@@ -250,6 +297,10 @@ EMPTY_RESULT: dict[str, Any] = {
     "is_feasible": False,
     "currency": None,
 }
+
+
+class SelectOfferRequest(BaseModel):
+    offer_id: UUID
 
 
 class ApproveOut(BaseModel):

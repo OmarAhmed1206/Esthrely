@@ -274,7 +274,9 @@ export default function DashboardPage() {
           >
             <option value="en">English (en)</option>
             <option value="ar">Arabic (ar)</option>
-            <option value="franco">Franco (franco)</option>
+            <option value="fr">French (fr)</option>
+            <option value="de">German (de)</option>
+            <option value="ja">Japanese (ja)</option>
           </select>
         </div>
       </section>

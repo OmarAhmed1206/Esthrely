@@ -42,12 +42,18 @@ _TERMINAL_STATUSES = {
 async def start_request(
     session: AsyncSession, user_id: UUID, body: ShoppingRequestCreate
 ) -> ShoppingRequestAccepted:
-    budget = await repo.get_active_budget(session, user_id)
-    if budget is None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Set a budget before shopping",
-        )
+    settings = get_settings()
+    allow_any = settings.allow_any_category or settings.catalog_provider in (
+        "serpapi",
+        "rapidapi",
+    )
+    if not allow_any:
+        budget = await repo.get_active_budget(session, user_id)
+        if budget is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Set a budget before shopping",
+            )
 
     if body.conversation_id is None:
         conv = await repo.create_conversation(session, user_id, body.message[:60])
@@ -124,6 +130,60 @@ def build_result_view(req: ShoppingRequest) -> ShoppingResultOut:
     merged["approval_status"] = req.approval_status
     merged["created_at"] = req.created_at
     return ShoppingResultOut.model_validate(merged)
+
+
+async def select_offer(
+    session: AsyncSession, user_id: UUID, request_id: UUID, offer_id: UUID
+) -> ShoppingResultOut:
+    req = await repo.get_shopping_request(session, user_id, request_id)
+    if req is None:
+        raise repo.NotFoundError("Shopping request not found")
+
+    res = dict(EMPTY_RESULT)
+    if req.result:
+        res.update(req.result)
+
+    offers = list(res.get("candidate_offers") or [])
+    chosen = next((o for o in offers if str(o.get("offer_id")) == str(offer_id)), None)
+    if chosen is None:
+        raise repo.NotFoundError("Offer not found in this request")
+
+    price = Decimal(str(chosen.get("price", "0.00")))
+    delivery = Decimal(str(chosen.get("delivery_fee", "0.00")))
+    total = price + delivery
+    budget_limit_raw = res.get("budget_limit") or res.get("budget_remaining_before_order") or "0.00"
+    budget_limit = Decimal(str(budget_limit_raw))
+    rem_before = Decimal(str(res.get("budget_remaining_before_order") or budget_limit_raw))
+    feasible = total <= budget_limit
+
+    res["selected_offer"] = {"offer_id": str(offer_id)}
+    res["item_subtotal"] = f"{price:.2f}"
+    res["delivery_total"] = f"{delivery:.2f}"
+    res["grand_total"] = f"{total:.2f}"
+    res["is_feasible"] = feasible
+    if feasible:
+        res["projected_remaining_after_order"] = f"{(rem_before - total):.2f}"
+        res["shortfall"] = None
+        new_status = "awaiting_approval"
+        new_approval = "pending"
+    else:
+        res["projected_remaining_after_order"] = None
+        res["shortfall"] = f"{(total - budget_limit):.2f}"
+        new_status = "infeasible"
+        new_approval = "not_needed"
+
+    await repo.update_shopping_request(
+        session,
+        user_id,
+        request_id,
+        status=new_status,
+        approval_status=new_approval,
+        result=res,
+    )
+    await session.commit()
+    refreshed = await repo.get_shopping_request(session, user_id, request_id)
+    assert refreshed is not None
+    return build_result_view(refreshed)
 
 
 async def approve_request(

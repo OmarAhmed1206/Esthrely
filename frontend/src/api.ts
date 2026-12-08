@@ -485,6 +485,19 @@ export async function deleteMemory(
   });
 }
 
+export async function selectOffer(
+  requestId: string,
+  offerId: string
+): Promise<ShoppingResult> {
+  return request<ShoppingResult>(
+    `/shopping-requests/${requestId}/select-offer`,
+    {
+      method: "POST",
+      body: JSON.stringify({ offer_id: offerId }),
+    }
+  );
+}
+
 export async function approveRequest(
   requestId: string
 ): Promise<ApproveResult> {
@@ -517,4 +530,45 @@ export function formatMoney(value: string | null | undefined): string {
   const decPart = dotIndex === -1 ? "" : unsigned.slice(dotIndex);
   const grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   return `EGP ${negative ? "-" : ""}${grouped}${decPart}`;
+}
+
+export function isExternalHttpUrl(url: string | null | undefined): url is string {
+  return Boolean(url && /^https?:\/\//i.test(url.trim()));
+}
+
+export function extractHostname(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "store";
+  }
+}
+
+export function formatVariantParts(
+  variant: Record<string, string> | null | undefined
+): string[] {
+  if (!variant) return [];
+  const parts: string[] = [];
+  if (variant.size) {
+    parts.push(
+      `Size: ${`${variant.size_system ?? ""} ${variant.size}`.trim()}`
+    );
+  }
+  if (variant.color) {
+    parts.push(`Colour: ${variant.color}`);
+  }
+  for (const [rawKey, rawValue] of Object.entries(variant)) {
+    if (
+      rawKey === "size" ||
+      rawKey === "size_system" ||
+      rawKey === "color" ||
+      !rawValue
+    ) {
+      continue;
+    }
+    const label = rawKey.replace(/_/g, " ");
+    const title = label.charAt(0).toUpperCase() + label.slice(1);
+    parts.push(`${title}: ${rawValue}`);
+  }
+  return parts;
 }

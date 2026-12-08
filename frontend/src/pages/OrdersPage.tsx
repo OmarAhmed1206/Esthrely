@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
-import { formatMoney, listOrders } from "../api";
+import {
+  formatMoney,
+  formatVariantParts,
+  isExternalHttpUrl,
+  listOrders,
+} from "../api";
 import type { Order } from "../types";
 
 export default function OrdersPage() {
@@ -66,7 +71,11 @@ export default function OrdersPage() {
               }}
             >
               <strong>Order {order.order_id}</strong>
-              <span className="badge badge-demo">Simulated order</span>
+              {order.items.some((it) => isExternalHttpUrl(it.product_url)) ? (
+                <span className="badge badge-success">Live store order</span>
+              ) : (
+                <span className="badge badge-demo">Simulated order</span>
+              )}
             </div>
 
             <div className="muted" style={{ fontSize: "0.85rem" }}>
@@ -74,24 +83,42 @@ export default function OrdersPage() {
             </div>
 
             <ul className="list-plain">
-              {order.items.map((item, idx) => (
-                <li key={idx} className="list-item-row">
-                  <div>
-                    <strong>
-                      {item.brand} {item.product_name}
-                    </strong>{" "}
-                    <span className="muted">from {item.store_name}</span>
-                    <div className="muted" style={{ fontSize: "0.85rem" }}>
-                      Qty {item.quantity}
-                      {item.variant.size
-                        ? ` · ${item.variant.size_system ?? ""} ${item.variant.size}`
-                        : ""}
-                      {item.variant.color ? ` · ${item.variant.color}` : ""}
+              {order.items.map((item, idx) => {
+                const variantParts = formatVariantParts(item.variant);
+                const liveUrl = isExternalHttpUrl(item.product_url)
+                  ? item.product_url.trim()
+                  : null;
+                return (
+                  <li key={idx} className="list-item-row">
+                    <div>
+                      <strong>
+                        {item.brand ? `${item.brand} ` : ""}
+                        {item.product_name}
+                      </strong>{" "}
+                      <span className="muted">from {item.store_name}</span>
+                      <div className="muted" style={{ fontSize: "0.85rem" }}>
+                        Qty {item.quantity}
+                        {variantParts.length > 0
+                          ? ` · ${variantParts.join(" · ")}`
+                          : ""}
+                      </div>
+                      {liveUrl && (
+                        <div style={{ marginTop: "4px", fontSize: "0.82rem" }}>
+                          <a
+                            href={liveUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{ color: "var(--accent)", fontWeight: 600 }}
+                          >
+                            Open store link
+                          </a>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                  <strong className="tabular">{formatMoney(item.price)}</strong>
-                </li>
-              ))}
+                    <strong className="tabular">{formatMoney(item.price)}</strong>
+                  </li>
+                );
+              })}
             </ul>
 
             <div className="grid-3 tabular">

@@ -18,10 +18,12 @@ export default function BasketSummary({
   order,
 }: BasketSummaryProps) {
   const selectedOffer = result.selected_offer
-    ? result.candidate_offers.find(
+    ? (result.candidate_offers ?? []).find(
         (o) => o.offer_id === result.selected_offer?.offer_id
       )
     : undefined;
+  const memoryUsed = result.explanation?.memory_used ?? [];
+  const relaxedPrefs = result.explanation?.relaxed_preferences ?? [];
 
   return (
     <section className="card form-stack" aria-label="Basket summary">
@@ -89,14 +91,14 @@ export default function BasketSummary({
           <p className="muted" style={{ margin: 0 }}>
             {result.explanation.selected_offer_reason}
           </p>
-          {result.explanation.memory_used.length > 0 && (
+          {memoryUsed.length > 0 && (
             <p className="muted" style={{ margin: 0, fontSize: "0.84rem" }}>
-              Memory used: {result.explanation.memory_used.join(", ")}
+              Memory used: {memoryUsed.join(", ")}
             </p>
           )}
-          {result.explanation.relaxed_preferences.length > 0 && (
+          {relaxedPrefs.length > 0 && (
             <p className="muted" style={{ margin: 0, fontSize: "0.84rem" }}>
-              Relaxed: {result.explanation.relaxed_preferences.join(", ")}
+              Relaxed: {relaxedPrefs.join(", ")}
             </p>
           )}
           {result.explanation.uncertainty && (

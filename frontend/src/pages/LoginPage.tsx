@@ -3,6 +3,35 @@ import { Navigate, useNavigate } from "react-router-dom";
 import { ApiError, getToken, login, register, setToken } from "../api";
 import BrandIcon from "../components/BrandIcon";
 
+const ALLOWED_EMAIL_DOMAINS = new Set([
+  "gmail.com",
+  "googlemail.com",
+  "outlook.com",
+  "hotmail.com",
+  "live.com",
+  "msn.com",
+  "yahoo.com",
+  "ymail.com",
+  "icloud.com",
+  "me.com",
+  "mac.com",
+  "proton.me",
+  "protonmail.com",
+  "zoho.com",
+  "aol.com",
+  "gmx.com",
+  "mail.com",
+  "yandex.com",
+]);
+
+function isTrustedEmail(email: string): boolean {
+  const trimmed = email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed)) return false;
+  const domain = trimmed.split("@")[1] ?? "";
+  if (ALLOWED_EMAIL_DOMAINS.has(domain)) return true;
+  return /\.(edu|ac|gov)(\.[a-z]{2})?$/.test(domain);
+}
+
 export default function LoginPage() {
   const navigate = useNavigate();
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -26,6 +55,12 @@ export default function LoginPage() {
     }
     if (!email.trim()) {
       setError("Email is required.");
+      return;
+    }
+    if (!isTrustedEmail(email)) {
+      setError(
+        "Please use a valid email provider (e.g. gmail.com, outlook.com, yahoo.com, icloud.com)."
+      );
       return;
     }
     if (password.length < 8) {

@@ -453,7 +453,9 @@ export default function SettingsPage({ onBudgetChanged }: SettingsPageProps) {
           >
             <option value="en">English (en)</option>
             <option value="ar">Arabic (ar)</option>
-            <option value="franco">Egyptian Franco (franco)</option>
+            <option value="fr">French (fr)</option>
+            <option value="de">German (de)</option>
+            <option value="ja">Japanese (ja)</option>
           </select>
         </div>
         <p className="muted" style={{ margin: 0, fontSize: "0.84rem" }}>

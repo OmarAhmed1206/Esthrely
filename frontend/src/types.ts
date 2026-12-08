@@ -25,7 +25,7 @@ export interface AuthResponse {
 }
 
 export interface Profile {
-  preferred_language: "en" | "ar" | "franco";
+  preferred_language: "en" | "ar" | "fr" | "de" | "ja";
 }
 
 export interface BudgetInput {
@@ -200,6 +200,7 @@ export interface OrderItem {
   variant: Record<string, string>;
   quantity: number;
   price: string;
+  product_url?: string | null;
 }
 
 export interface Order {

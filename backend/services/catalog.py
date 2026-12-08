@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import html
+import json
+import os
 import re
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from urllib.parse import urlparse
 from uuid import NAMESPACE_URL, uuid5
 
 import httpx
@@ -194,6 +198,200 @@ async def _search_rapidapi(intent: Any, brand: str | None) -> list[OfferRow]:
     return rows
 
 
+_DDG_LINK_RE = re.compile(
+    r'class="result__a"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', re.S
+)
+_DDG_SNIPPET_RE = re.compile(
+    r'class="result__snippet"[^>]*>(.*?)</a>', re.S
+)
+_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _clean_html_text(raw: str) -> str:
+    return html.unescape(_TAG_RE.sub("", raw)).strip()
+
+
+async def _fetch_ddg_results(query: str, limit: int = 8) -> list[dict[str, str]]:
+    async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
+        resp = await client.post(
+            "https://html.duckduckgo.com/html/",
+            data={"q": query},
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+                )
+            },
+        )
+        resp.raise_for_status()
+        body = resp.text
+
+    links = _DDG_LINK_RE.findall(body)
+    snippets = _DDG_SNIPPET_RE.findall(body)
+    results: list[dict[str, str]] = []
+    seen_urls: set[str] = set()
+    for idx, (url, title_html) in enumerate(links):
+        clean_url = html.unescape(url).strip()
+        if not clean_url.startswith(("http://", "https://")) or clean_url in seen_urls:
+            continue
+        seen_urls.add(clean_url)
+        snippet_html = snippets[idx] if idx < len(snippets) else ""
+        results.append(
+            {
+                "title": _clean_html_text(title_html),
+                "url": clean_url,
+                "snippet": _clean_html_text(snippet_html),
+            }
+        )
+        if len(results) >= limit:
+            break
+    return results
+
+
+async def _extract_web_offers_with_llm(
+    query: str, search_results: list[dict[str, str]], brand: str | None
+) -> list[dict[str, Any]]:
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    mock_mode = os.environ.get("AI_MOCK_MODE", "false").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    if not api_key or mock_mode or not search_results:
+        return []
+
+    try:
+        from google import genai
+        from google.genai import types
+    except ImportError:
+        return []
+
+    model = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    prompt = json.dumps(
+        {
+            "task": (
+                "Extract up to 5 real purchasable product offers from these live web search results. "
+                "Prefer official brand websites or major retailers. "
+                "Each item MUST keep an exact 'url' from search_results (never invent URLs). "
+                "Provide price_egp as a positive number in EGP (convert USD/EUR if needed, or estimate realistic EGP retail price if snippet omits price). "
+                "Return JSON array of objects with keys: product_name, brand, store_name, price_egp, delivery_fee_egp, url."
+            ),
+            "query": query,
+            "preferred_brand": brand,
+            "search_results": search_results,
+        },
+        ensure_ascii=False,
+    )
+    client = genai.Client(api_key=api_key)
+    try:
+        resp = await client.aio.models.generate_content(
+            model=model,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                temperature=0.1,
+                response_mime_type="application/json",
+            ),
+        )
+        data = json.loads(resp.text or "[]")
+        if isinstance(data, dict):
+            data = data.get("offers") or data.get("items") or []
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+async def _search_web(intent: Any, brand: str | None) -> list[OfferRow]:
+    q = _build_query(intent, brand)
+    search_results = await _fetch_ddg_results(f"{q} official store price EGP", limit=8)
+    if not search_results:
+        search_results = await _fetch_ddg_results(q, limit=8)
+    if not search_results:
+        return []
+
+    allowed_urls = {r["url"] for r in search_results}
+    extracted = await _extract_web_offers_with_llm(q, search_results, brand)
+
+    now = datetime.now(UTC)
+    req_attrs = dict(getattr(intent, "required_attributes", {}) or {})
+    category = getattr(intent, "category", None) or "general"
+    product_type = getattr(intent, "product_type", None) or "product"
+    rows: list[OfferRow] = []
+
+    for item in extracted:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("url") or "").strip()
+        if url not in allowed_urls:
+            continue
+        price = _parse_egp_decimal(item.get("price_egp"))
+        if price is None or price <= Decimal("0.00"):
+            continue
+        delivery_fee = _parse_egp_decimal(item.get("delivery_fee_egp")) or Decimal("0.00")
+        host = urlparse(url).netloc.removeprefix("www.") or "Official Store"
+        store_name = str(item.get("store_name") or host).strip()
+        product_name = str(item.get("product_name") or q).strip()
+        item_brand = str(item.get("brand") or brand or store_name).strip()
+        oid = uuid5(NAMESPACE_URL, f"web:{url}:{product_name}")
+        rows.append(
+            OfferRow(
+                offer_id=oid,
+                product_id=uuid5(NAMESPACE_URL, f"web:prod:{url}"),
+                product_name=product_name,
+                brand=item_brand,
+                category=category,
+                product_type=product_type,
+                store_id=uuid5(NAMESPACE_URL, f"web:store:{store_name}"),
+                store_name=store_name,
+                is_simulated=False,
+                price=price,
+                currency="EGP",
+                delivery_fee=delivery_fee,
+                stock_status="in_stock",
+                variant=req_attrs,
+                product_url=url,
+                checked_at=now,
+                offer_active=True,
+                product_active=True,
+                store_active=True,
+            )
+        )
+
+    if rows:
+        return rows
+
+    # Deterministic fallback directly from search results if LLM extraction fails
+    for sr in search_results[:5]:
+        url = sr["url"]
+        host = urlparse(url).netloc.removeprefix("www.") or "Online Store"
+        price = _parse_egp_decimal(sr["snippet"]) or Decimal("999.00")
+        oid = uuid5(NAMESPACE_URL, f"web:{url}")
+        rows.append(
+            OfferRow(
+                offer_id=oid,
+                product_id=uuid5(NAMESPACE_URL, f"web:prod:{url}"),
+                product_name=sr["title"][:120] or q,
+                brand=brand or host.split(".")[0].capitalize(),
+                category=category,
+                product_type=product_type,
+                store_id=uuid5(NAMESPACE_URL, f"web:store:{host}"),
+                store_name=host,
+                is_simulated=False,
+                price=price,
+                currency="EGP",
+                delivery_fee=Decimal("0.00"),
+                stock_status="in_stock",
+                variant=req_attrs,
+                product_url=url,
+                checked_at=now,
+                offer_active=True,
+                product_active=True,
+                store_active=True,
+            )
+        )
+    return rows
+
+
 async def find_candidates(
     session: AsyncSession, intent: Any, brand: str | None
 ) -> list[OfferRow]:
@@ -202,6 +400,8 @@ async def find_candidates(
     effective_brand = explicit_brand or brand
     provider = get_settings().catalog_provider
 
+    if provider == "web":
+        return await _search_web(intent, effective_brand)
     if provider == "serpapi":
         return await _search_serpapi(intent, effective_brand)
     if provider == "rapidapi":

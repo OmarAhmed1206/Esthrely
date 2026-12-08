@@ -253,7 +253,7 @@ describe("ShopWise AI Workspace App", () => {
     });
 
     renderAt("/login");
-    await user.type(screen.getByLabelText("Email"), "omar@example.com");
+    await user.type(screen.getByLabelText("Email"), "omar@gmail.com");
     await user.type(screen.getByLabelText("Password"), "password123");
     await user.click(screen.getByRole("button", { name: "Login" }));
 
@@ -684,5 +684,197 @@ describe("ShopWise AI Workspace App", () => {
     expect(screen.getByText("Delete conversation?")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Confirm delete" }));
     expect(screen.queryByText("Conversation 1")).toBeNull();
+  });
+
+  it("renders live store badges, clickable external product_url links, and custom attributes while keeping simulated URLs as plain text", async () => {
+    vi.mocked(api.listShoppingRequests).mockResolvedValue([
+      {
+        request_id: "req-live-1",
+        conversation_id: "conv-1",
+        message: "white cotton shirt size M under 800 EGP",
+        status: "awaiting_approval",
+        approval_status: "pending",
+        created_at: "2026-12-10T09:00:00Z",
+      },
+    ]);
+    vi.mocked(api.getShoppingRequest).mockResolvedValue({
+      ...DEMO_RESULT,
+      request_id: "req-live-1",
+      intent_summary: "White size M cotton shirt; budget EGP 800.00",
+      applied_memories: [],
+      ignored_memories: [],
+      replan_log: [],
+      selected_offer: { offer_id: "off-live-1" },
+      item_subtotal: "550.00",
+      delivery_total: "0.00",
+      grand_total: "550.00",
+      candidate_offers: [
+        {
+          offer_id: "off-live-1",
+          product_id: "prod-live-1",
+          product_name: "Essential Cotton Tee",
+          brand: "LocalBrand",
+          category: "apparel",
+          product_type: "shirt",
+          store_id: "store-live-1",
+          store_name: "Cairo Apparel",
+          is_simulated: false,
+          price: "550.00",
+          currency: "EGP",
+          delivery_fee: "0.00",
+          total: "550.00",
+          stock_status: "in_stock",
+          variant: { size: "M", color: "white", material: "cotton" },
+          product_url: "https://example.com/cotton-shirt",
+          search_pass: 1,
+          within_budget: true,
+          relevance_score: 0.95,
+          relevance_reason: "Matches white cotton M shirt under budget",
+        },
+        {
+          ...DEMO_RESULT.candidate_offers[0],
+          offer_id: "off-sim-1",
+        },
+      ],
+    });
+
+    renderAt("/shopping/conv-1");
+
+    expect(await screen.findByText("Live store")).toBeInTheDocument();
+    expect(screen.getByText("Simulated store")).toBeInTheDocument();
+    expect(screen.getByText(/Material: cotton/)).toBeInTheDocument();
+
+    const liveLink = screen.getByRole("link", {
+      name: /Official site \(example\.com\)/i,
+    });
+    expect(liveLink).toHaveAttribute("href", "https://example.com/cotton-shirt");
+    expect(liveLink).toHaveAttribute("target", "_blank");
+    expect(
+      screen.queryByRole("link", { name: "demo://sportzone/flyer-runner" })
+    ).toBeNull();
+    expect(
+      screen.getByText("demo://sportzone/flyer-runner")
+    ).toBeInTheDocument();
+  });
+
+  it("does not crash when a failed result omits array fields and offers Settings link when clarification mentions budget", async () => {
+    vi.mocked(api.getBudget).mockResolvedValue(null);
+    vi.mocked(api.listShoppingRequests).mockResolvedValue([
+      {
+        request_id: "req-err-1",
+        conversation_id: "conv-1",
+        message: "white shirt",
+        status: "failed",
+        approval_status: "not_needed",
+        created_at: "2026-12-10T09:00:00Z",
+      },
+    ]);
+    vi.mocked(api.getShoppingRequest).mockResolvedValue({
+      request_id: "req-err-1",
+      conversation_id: "conv-1",
+      status: "failed",
+      approval_status: "not_needed",
+      created_at: "2026-12-10T09:00:00Z",
+      error_message: "AI error: temporary failure",
+      ai_mode: "live",
+    } as unknown as ShoppingResult);
+
+    const { unmount } = renderAt("/shopping/conv-1");
+    expect(
+      await screen.findByText("AI error: temporary failure")
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    unmount();
+
+    vi.mocked(api.getShoppingRequest).mockResolvedValue({
+      ...DEMO_RESULT,
+      request_id: "req-budget-ask",
+      status: "completed",
+      approval_status: "not_needed",
+      candidate_offers: [],
+      selected_offer: null,
+      clarification_question:
+        "Please set your EGP budget first in chat or in Settings.",
+    });
+
+    renderAt("/shopping/conv-1");
+    const settingsLink = await screen.findByRole("link", {
+      name: "Set budget in Settings",
+    });
+    expect(settingsLink).toHaveAttribute("href", "/settings");
+  });
+
+  it("converts voice input to text and sends it to the AI", async () => {
+    const user = userEvent.setup();
+    const instances: Array<{
+      onresult: ((e: unknown) => void) | null;
+      start: () => void;
+    }> = [];
+
+    class MockSpeechRecognition {
+      continuous = false;
+      interimResults = false;
+      lang = "en-US";
+      onresult: ((e: unknown) => void) | null = null;
+      onerror: ((e: unknown) => void) | null = null;
+      onend: (() => void) | null = null;
+      start() {
+        instances.push(this);
+      }
+      stop() {}
+      abort() {}
+    }
+
+    (
+      window as unknown as { SpeechRecognition?: typeof MockSpeechRecognition }
+    ).SpeechRecognition = MockSpeechRecognition;
+
+    vi.mocked(api.createShoppingRequest).mockResolvedValue({
+      request_id: "req-voice-1",
+      conversation_id: "conv-voice-1",
+      status: "queued",
+      events_url: "/shopping-requests/req-voice-1/events",
+    });
+    vi.mocked(api.listMessages).mockResolvedValue([
+      {
+        id: "m1",
+        role: "user",
+        content: "Find wireless headphones under 2000 EGP",
+        created_at: "2026-12-10T10:00:00Z",
+      },
+    ]);
+    vi.mocked(api.getShoppingRequest).mockResolvedValue({
+      ...DEMO_RESULT,
+      request_id: "req-voice-1",
+      conversation_id: "conv-voice-1",
+    });
+
+    try {
+      renderAt("/shopping");
+      const micBtn = await screen.findByRole("button", { name: "Voice input" });
+      await user.click(micBtn);
+
+      expect(instances).toHaveLength(1);
+      instances[0].onresult?.({
+        resultIndex: 0,
+        results: [
+          {
+            isFinal: true,
+            0: { transcript: "Find wireless headphones under 2000 EGP" },
+          },
+        ],
+      });
+
+      await waitFor(() => {
+        expect(api.createShoppingRequest).toHaveBeenCalledWith({
+          conversation_id: null,
+          message: "Find wireless headphones under 2000 EGP",
+        });
+      });
+    } finally {
+      delete (
+        window as unknown as { SpeechRecognition?: typeof MockSpeechRecognition }
+      ).SpeechRecognition;
+    }
   });
 });

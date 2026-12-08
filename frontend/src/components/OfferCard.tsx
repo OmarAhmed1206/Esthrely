@@ -1,16 +1,29 @@
-import { formatMoney } from "../api";
+import {
+  extractHostname,
+  formatMoney,
+  formatVariantParts,
+  isExternalHttpUrl,
+} from "../api";
 import type { CandidateOffer } from "../types";
 
 interface OfferCardProps {
   offer: CandidateOffer;
   selected: boolean;
+  onSelect?: (offerId: string) => void;
+  selectBusy?: boolean;
 }
 
-export default function OfferCard({ offer, selected }: OfferCardProps) {
-  const sizeLabel = offer.variant.size
-    ? `${offer.variant.size_system ?? ""} ${offer.variant.size}`.trim()
-    : null;
-  const colorLabel = offer.variant.color ?? null;
+export default function OfferCard({
+  offer,
+  selected,
+  onSelect,
+  selectBusy = false,
+}: OfferCardProps) {
+  const variantParts = formatVariantParts(offer.variant);
+  const liveExternalUrl =
+    !offer.is_simulated && isExternalHttpUrl(offer.product_url)
+      ? offer.product_url.trim()
+      : null;
 
   return (
     <article
@@ -50,8 +63,10 @@ export default function OfferCard({ offer, selected }: OfferCardProps) {
         <span style={{ fontWeight: 600, fontSize: "0.92rem" }}>
           {offer.store_name}
         </span>
-        {offer.is_simulated && (
+        {offer.is_simulated ? (
           <span className="badge badge-demo">Simulated store</span>
+        ) : (
+          <span className="badge badge-success">Live store</span>
         )}
       </div>
 
@@ -87,8 +102,9 @@ export default function OfferCard({ offer, selected }: OfferCardProps) {
       </div>
 
       <div className="muted" style={{ fontSize: "0.84rem" }}>
-        {sizeLabel && <span>Size: {sizeLabel} · </span>}
-        {colorLabel && <span>Colour: {colorLabel} · </span>}
+        {variantParts.map((part, idx) => (
+          <span key={idx}>{part} · </span>
+        ))}
         <span>Stock: {offer.stock_status}</span>
       </div>
 
@@ -107,10 +123,44 @@ export default function OfferCard({ offer, selected }: OfferCardProps) {
       )}
 
       <div
-        className="muted"
-        style={{ fontSize: "0.78rem", wordBreak: "break-all" }}
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: "center",
+          gap: "8px",
+          flexWrap: "wrap",
+          marginTop: "2px",
+        }}
       >
-        {offer.product_url}
+        <div
+          className="muted"
+          style={{ fontSize: "0.78rem", wordBreak: "break-all" }}
+        >
+          {liveExternalUrl ? (
+            <a
+              href={liveExternalUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: "var(--accent)", fontWeight: 600 }}
+            >
+              Official site ({extractHostname(liveExternalUrl)}) ↗
+            </a>
+          ) : (
+            offer.product_url
+          )}
+        </div>
+
+        {onSelect && (
+          <button
+            type="button"
+            className={`btn btn-pill ${selected ? "btn-primary" : "btn-secondary"}`}
+            style={{ padding: "6px 14px", fontSize: "0.82rem" }}
+            disabled={selectBusy || selected}
+            onClick={() => onSelect(offer.offer_id)}
+          >
+            {selected ? "Selected ✓" : "Choose option"}
+          </button>
+        )}
       </div>
     </article>
   );
