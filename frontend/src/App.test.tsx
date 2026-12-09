@@ -990,4 +990,45 @@ describe("ShopWise AI Workspace App", () => {
       ).SpeechRecognition;
     }
   });
+
+  it("uses preferred language from settings for speech-to-text recognition", async () => {
+    const user = userEvent.setup();
+    const instances: Array<{ lang: string; start: () => void }> = [];
+
+    class MockSpeechRecognition {
+      continuous = false;
+      interimResults = false;
+      lang = "en-US";
+      onresult: ((e: unknown) => void) | null = null;
+      onerror: ((e: unknown) => void) | null = null;
+      onend: (() => void) | null = null;
+      start() {
+        instances.push(this);
+      }
+      stop() {}
+      abort() {}
+    }
+
+    vi.mocked(api.getProfile).mockResolvedValue({
+      preferred_language: "ar",
+    });
+
+    (
+      window as unknown as { SpeechRecognition?: typeof MockSpeechRecognition }
+    ).SpeechRecognition = MockSpeechRecognition;
+
+    try {
+      renderAt("/shopping");
+      await waitFor(() => expect(api.getProfile).toHaveBeenCalled());
+      const micBtn = await screen.findByRole("button", { name: "Voice input" });
+      await user.click(micBtn);
+
+      expect(instances).toHaveLength(1);
+      expect(instances[0].lang).toBe("ar-EG");
+    } finally {
+      delete (
+        window as unknown as { SpeechRecognition?: typeof MockSpeechRecognition }
+      ).SpeechRecognition;
+    }
+  });
 });

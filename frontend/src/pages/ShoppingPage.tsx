@@ -68,6 +68,14 @@ interface SpeechRecognitionLike {
 
 type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
+const SPEECH_LANG_BY_PREFERENCE: Record<PreferredLanguage, string> = {
+  en: "en-US",
+  ar: "ar-EG",
+  fr: "fr-FR",
+  de: "de-DE",
+  ja: "ja-JP",
+};
+
 function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   const win = window as unknown as {
     SpeechRecognition?: SpeechRecognitionCtor;
@@ -436,7 +444,7 @@ export default function ShoppingPage({
     const recognition = new Ctor();
     recognition.continuous = false;
     recognition.interimResults = true;
-    recognition.lang = navigator.language || "en-US";
+    recognition.lang = SPEECH_LANG_BY_PREFERENCE[language] ?? "en-US";
 
     let sentFinal = false;
 
