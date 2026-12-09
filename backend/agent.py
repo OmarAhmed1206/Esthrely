@@ -41,6 +41,7 @@ class ShoppingState(TypedDict, total=False):
     offer_pass_map: dict[str, int]
     ranked_offers: list[dict[str, Any]]
     optimizer_result: optimizer_service.OptimizerResult | None
+    unbounded_budget: bool
     replan_log: list[dict[str, Any]]
     replan_count: int
     relaxed_keys: list[str]
@@ -199,43 +200,45 @@ async def parse_intent(state: ShoppingState) -> tuple[dict[str, Any], str]:
                 "remaining_amount": f"{rem:.2f}",
                 "currency": saved.currency,
             }
+            lang = getattr(intent, "language", None) or (
+                state.get("profile") or {}
+            ).get("preferred_language", "en")
             if is_add and budget is not None:
                 reply = (
-                    f"I have added EGP {amt:,.2f} to your budget. "
-                    f"Your new budget limit is EGP {target_amt:,.2f} (EGP {rem:,.2f} remaining). "
-                    "What would you like to shop for?"
+                    f"تمام، ضفتلك {amt:,.2f} جنيه على الميزانية. ميزانيتك الجديدة بقت {target_amt:,.2f} جنيه (المتبقي {rem:,.2f} جنيه). تحب تدور على إيه؟"
+                    if lang == "ar"
+                    else (
+                        f"I have added EGP {amt:,.2f} to your budget. "
+                        f"Your new budget limit is EGP {target_amt:,.2f} (EGP {rem:,.2f} remaining). "
+                        "What would you like to shop for?"
+                    )
                 )
             else:
-                reply = f"I have set your one-time budget to EGP {target_amt:,.2f}. What would you like to shop for?"
+                reply = (
+                    f"تمام، ظبطتلك الميزانية على {target_amt:,.2f} جنيه. تحب تدور على إيه؟"
+                    if lang == "ar"
+                    else f"I have set your one-time budget to EGP {target_amt:,.2f}. What would you like to shop for?"
+                )
             updates["intent"] = intent.model_copy(update={"clarification_question": reply})
         elif (
             getattr(intent, "intent_type", None) == "shopping"
             and not getattr(intent, "clarification_question", None)
             and budget is None
+            and explicit
+            and not getattr(intent, "ignore_budget", False)
         ):
-            if explicit:
-                amt = Decimal(str(explicit))
-                sessionmaker = get_sessionmaker()
-                async with sessionmaker() as s:
-                    saved = await repo.upsert_budget(s, user_id, "one_time", amt, "EGP", None, None)
-                    await s.commit()
-                updates["budget"] = {
-                    "budget_type": saved.budget_type,
-                    "amount": f"{amt:.2f}",
-                    "spent_amount": "0.00",
-                    "remaining_amount": f"{amt:.2f}",
-                    "currency": saved.currency,
-                }
-            else:
-                updates["intent"] = intent.model_copy(
-                    update={
-                        "clarification_question": (
-                            "Before I search stores, I need your EGP budget! Tell me an amount right here "
-                            "(for example: 'Set my budget to 2000 EGP' or 'under 1500 EGP'), "
-                            "or set it yourself in Settings."
-                        )
-                    }
-                )
+            amt = Decimal(str(explicit))
+            sessionmaker = get_sessionmaker()
+            async with sessionmaker() as s:
+                saved = await repo.upsert_budget(s, user_id, "one_time", amt, "EGP", None, None)
+                await s.commit()
+            updates["budget"] = {
+                "budget_type": saved.budget_type,
+                "amount": f"{amt:.2f}",
+                "spent_amount": "0.00",
+                "remaining_amount": f"{amt:.2f}",
+                "currency": saved.currency,
+            }
     return updates, "Request understood"
 
 
@@ -348,12 +351,30 @@ async def rank_offers(state: ShoppingState) -> tuple[dict[str, Any], str]:
 async def optimize_basket(state: ShoppingState) -> tuple[dict[str, Any], str]:
     intent = state["intent"]
     budget = state.get("budget") or {}
-    db_remaining = Decimal(budget.get("remaining_amount", "0.00"))
+    ignore_budget = bool(getattr(intent, "ignore_budget", False))
     explicit = getattr(intent, "explicit_budget", None)
-    if explicit is not None:
-        budget_limit = min(db_remaining, Decimal(str(explicit)))
+    min_budget_raw = getattr(intent, "min_budget", None)
+    unbounded = ignore_budget or (not budget and explicit is None)
+
+    if unbounded:
+        budget_limit = Decimal("999999999.00")
+    elif explicit is not None:
+        if budget:
+            db_remaining = Decimal(budget.get("remaining_amount", "0.00"))
+            budget_limit = min(db_remaining, Decimal(str(explicit)))
+        else:
+            budget_limit = Decimal(str(explicit))
     else:
-        budget_limit = db_remaining
+        budget_limit = Decimal(budget.get("remaining_amount", "0.00"))
+
+    offers = list(state.get("candidate_offers", []))
+    if min_budget_raw is not None:
+        min_val = Decimal(str(min_budget_raw))
+        filtered = [
+            o for o in offers if (Decimal(o.price) + Decimal(o.delivery_fee)) >= min_val
+        ]
+        if filtered:
+            offers = filtered
 
     rel_map = {
         str(r["offer_id"]): float(r["relevance_score"])
@@ -361,7 +382,7 @@ async def optimize_basket(state: ShoppingState) -> tuple[dict[str, Any], str]:
         if r.get("relevance_score") is not None
     }
     opt = optimizer_service.select_best_offer(
-        offers=state.get("candidate_offers", []),
+        offers=offers,
         required=dict(getattr(intent, "required_attributes", {}) or {}),
         excluded=dict(getattr(intent, "excluded_attributes", {}) or {}),
         budget_limit=budget_limit,
@@ -369,11 +390,13 @@ async def optimize_basket(state: ShoppingState) -> tuple[dict[str, Any], str]:
     )
     if opt.totals is None:
         msg = "No valid offer found"
+    elif unbounded:
+        msg = f"Best option across all prices: EGP {opt.totals.grand_total:.2f}"
     elif opt.is_feasible:
         msg = f"Cheapest valid total: EGP {opt.totals.grand_total:.2f} (within budget)"
     else:
         msg = f"Cheapest valid total: EGP {opt.totals.grand_total:.2f} (over your EGP {budget_limit:.2f} budget)"
-    return {"optimizer_result": opt}, msg
+    return {"optimizer_result": opt, "unbounded_budget": unbounded}, msg
 
 
 @traced("decide_replan", "Deciding whether a soft preference can be relaxed")
@@ -478,16 +501,18 @@ async def explain_result(state: ShoppingState) -> tuple[dict[str, Any], str]:
                 )
                 break
 
+    unbounded = bool(state.get("unbounded_budget", False))
     verified_totals = {
         "item_subtotal": f"{opt.totals.item_subtotal:.2f}" if opt and opt.totals else None,
         "delivery_total": f"{opt.totals.delivery_total:.2f}" if opt and opt.totals else None,
         "grand_total": f"{opt.totals.grand_total:.2f}" if opt and opt.totals else None,
-        "budget_limit": f"{opt.budget_limit:.2f}" if opt else None,
+        "budget_limit": None if unbounded else (f"{opt.budget_limit:.2f}" if opt else None),
         "shortfall": f"{opt.shortfall:.2f}" if opt and opt.shortfall is not None else None,
         "is_feasible": opt.is_feasible if opt else False,
         "currency": "EGP",
     }
 
+    pref_lang = (state.get("profile") or {}).get("preferred_language")
     try:
         expl = await ai_service.explain_result(
             state["intent"],
@@ -495,20 +520,37 @@ async def explain_result(state: ShoppingState) -> tuple[dict[str, Any], str]:
             selected_dict,
             verified_totals,
             state.get("replan_log", []),
-            preferred_language=(state.get("profile") or {}).get("preferred_language"),
+            preferred_language=pref_lang,
         )
         expl_dict = expl.model_dump()
     except AIServiceError:
+        is_ar = pref_lang == "ar" or getattr(state.get("intent"), "language", None) == "ar"
         expl_dict = {
             "summary": (
-                "Found a matching option within your budget."
-                if opt and opt.is_feasible
-                else "No matching option fits your current budget."
+                (
+                    "لقيتلك أنسب اختيار في كل الأسعار المتاحة."
+                    if unbounded
+                    else "لقيتلك اختيار مناسب تحت ميزانيتك."
+                )
+                if (is_ar and opt and opt.is_feasible)
+                else (
+                    "للأسف مفيش عروض مناسبة تحت الميزانية دي."
+                    if is_ar
+                    else (
+                        "Found matching options across all available prices."
+                        if unbounded and opt and opt.is_feasible
+                        else (
+                            "Found a matching option within your budget."
+                            if opt and opt.is_feasible
+                            else "No matching option fits your current budget."
+                        )
+                    )
+                )
             ),
             "selected_offer_reason": (
-                "Cheapest valid option meeting your required criteria."
+                ("أرخص اختيار مناسب بالمواصفات المطلوبة." if is_ar else "Cheapest valid option meeting your required criteria.")
                 if selected_dict
-                else "No valid offer available."
+                else ("مفيش عروض متاحة دلوقتي." if is_ar else "No valid offer available.")
             ),
             "memory_used": mem_labels,
             "relaxed_preferences": relaxed_labels,
@@ -589,13 +631,14 @@ async def persist_result(state: ShoppingState) -> tuple[dict[str, Any], str]:
         rank_map = {
             str(r["offer_id"]): r for r in state.get("ranked_offers", [])
         }
+        unbounded = bool(state.get("unbounded_budget", False))
         if opt is not None:
             res["candidate_offers"] = [
                 catalog_service.offer_to_dict(
                     o,
                     total,
                     pass_map.get(str(o.offer_id), 1),
-                    total <= opt.budget_limit,
+                    True if unbounded else total <= opt.budget_limit,
                     rank_map.get(str(o.offer_id)),
                 )
                 for o, total in opt.valid
@@ -611,11 +654,13 @@ async def persist_result(state: ShoppingState) -> tuple[dict[str, Any], str]:
                 res["item_subtotal"] = f"{opt.totals.item_subtotal:.2f}"
                 res["delivery_total"] = f"{opt.totals.delivery_total:.2f}"
                 res["grand_total"] = f"{opt.totals.grand_total:.2f}"
-            res["budget_amount"] = budget.get("amount")
-            res["budget_spent"] = budget.get("spent_amount")
-            res["budget_limit"] = f"{opt.budget_limit:.2f}"
-            res["budget_remaining_before_order"] = budget.get("remaining_amount")
-            if opt.totals is not None and opt.is_feasible:
+            res["budget_amount"] = None if unbounded else budget.get("amount")
+            res["budget_spent"] = None if unbounded else budget.get("spent_amount")
+            res["budget_limit"] = None if unbounded else f"{opt.budget_limit:.2f}"
+            res["budget_remaining_before_order"] = (
+                None if unbounded else budget.get("remaining_amount")
+            )
+            if not unbounded and opt.totals is not None and opt.is_feasible and budget:
                 rem_after = Decimal(budget.get("remaining_amount", "0.00")) - opt.totals.grand_total
                 res["projected_remaining_after_order"] = f"{rem_after:.2f}"
             res["shortfall"] = (
@@ -650,6 +695,25 @@ async def persist_result(state: ShoppingState) -> tuple[dict[str, Any], str]:
         applied_uuids = [UUID(mid) for mid in state.get("applied_memory_ids", [])]
         if applied_uuids:
             await repo.mark_memories_used(s, user_id, applied_uuids)
+        # Upgrade generic greeting conversation titles once a real shopping summary exists
+        summary_txt = (getattr(intent, "summary", None) or "").strip()
+        if summary_txt and summary_txt.lower() not in (
+            "greeting",
+            "clarification requested",
+            "unsupported product",
+        ):
+            conv_obj = await repo.get_conversation(s, user_id, conv_id)
+            if conv_obj is not None and conv_obj.title.strip().lower() in (
+                "new shopping chat",
+                "محادثة تسوق جديدة",
+                "hi",
+                "hello",
+                "hey",
+                "اهلا",
+                "أهلا",
+                "سلام",
+            ):
+                await repo.rename_conversation(s, user_id, conv_id, summary_txt[:60])
         await s.commit()
 
     return {"final_result": res}, done_event_msg

@@ -292,7 +292,7 @@ export default function Sidebar({
             <span className="brand-mark" aria-hidden="true">
               <BrandIcon size={17} />
             </span>
-            {!collapsed && <span className="sidebar-brand-name">ShopWise AI</span>}
+            {!collapsed && <span className="sidebar-brand-name">Eshtrely · اشتريلي</span>}
           </div>
 
           <button
@@ -633,7 +633,7 @@ export default function Sidebar({
               className="section-title"
               style={{ fontSize: "1.15rem" }}
             >
-              Log out of ShopWise AI?
+              Log out of Eshtrely?
             </h2>
             <p className="muted" style={{ margin: 0 }}>
               You will need to sign in again to access your conversations and

@@ -327,6 +327,7 @@ function WorkspaceShell({
             budget={budget}
             cartCount={cartCount}
             language={language}
+            onLanguageChanged={(lang) => setLanguage(lang)}
             onRefreshConversations={refreshConversations}
             onRefreshMemories={refreshMemories}
             onRefreshBudget={refreshBudget}

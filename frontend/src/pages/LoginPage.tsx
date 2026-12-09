@@ -111,7 +111,7 @@ export default function LoginPage() {
             <span className="brand-mark" aria-hidden="true">
               <BrandIcon size={17} />
             </span>
-            <h1 style={{ margin: 0, fontSize: "1.35rem" }}>ShopWise AI</h1>
+            <h1 style={{ margin: 0, fontSize: "1.35rem" }}>Eshtrely · اشتريلي</h1>
           </div>
           <span className="badge badge-demo">Demo — simulated stores</span>
         </div>

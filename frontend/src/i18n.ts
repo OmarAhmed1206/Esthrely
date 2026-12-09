@@ -17,6 +17,7 @@ export function formatLocalizedNumber(
 }
 
 export interface StoreComparisonStrings {
+  brandName: string;
   storeComparison: string;
   offersCount: (count: number) => string;
   withinBudget: string;
@@ -59,6 +60,7 @@ export interface StoreComparisonStrings {
 
 const TEXT_BY_LANG: Record<PreferredLanguage, StoreComparisonStrings> = {
   en: {
+    brandName: "Eshtrely",
     storeComparison: "Store Comparison",
     offersCount: (n) => `${n} offers`,
     withinBudget: "Within budget",
@@ -99,35 +101,36 @@ const TEXT_BY_LANG: Record<PreferredLanguage, StoreComparisonStrings> = {
     budgetLeft: "Budget left",
   },
   ar: {
+    brandName: "اشتريلي",
     storeComparison: "مقارنة المتاجر",
     offersCount: (n) => `${toArabicDigits(n)} عروض`,
-    withinBudget: "ضمن الميزانية",
-    overBudget: "يتجاوز الميزانية",
-    selected: "مُختار",
+    withinBudget: "في الميزانية",
+    overBudget: "أعلى من الميزانية",
+    selected: "مختار",
     chosenCheck: "تم الاختيار ✓",
-    chooseOption: "اختر هذا العرض",
+    chooseOption: "اختار العرض ده",
     liveStore: "متجر مباشر",
     simulatedStore: "متجر تجريبي",
     price: "السعر",
     delivery: "التوصيل",
     total: "الإجمالي",
-    stock: "المخزون",
-    preferredBrandSearch: "بحث بالعلامة المفضلة",
-    broadenedSearch: "بحث موسّع",
+    stock: "المتوفر",
+    preferredBrandSearch: "بحث بالماركة المفضلة",
+    broadenedSearch: "بحث شامل",
     officialSite: (host) => `الموقع الرسمي (${host}) ↗`,
     basketSummary: "ملخص السلة",
     itemSubtotal: "سعر المنتج",
-    grandTotal: "الإجمالي الكلي",
+    grandTotal: "الإجمالي كله",
     budgetLimit: "حد الميزانية",
-    projectedRemaining: "المتبقي المتوقع",
-    noPurchaseApproved: "لا يمكن اعتماد أي شراء ضمن هذه الميزانية.",
-    shortfall: "العجز",
-    simulatedPurchaseNote: "شراء تجريبي — بدون دفع حقيقي",
-    processing: "جارٍ التنفيذ...",
-    approve: "موافقة",
-    reject: "رفض",
-    basketRejected: "تم رفض السلة. لم يتم إنشاء طلب ولم يُخصم من الميزانية.",
-    simulatedOrderPlaced: "تم تأكيد الطلب التجريبي",
+    projectedRemaining: "الباقي المتوقع",
+    noPurchaseApproved: "مش هينفع نوافق على الشراء ده تحت الميزانية الحالية.",
+    shortfall: "الفرق",
+    simulatedPurchaseNote: "شراء تجريبي — مفيش دفع حقيقي",
+    processing: "ثواني بنفذ...",
+    approve: "تمام، موافق",
+    reject: "لأ، الغي",
+    basketRejected: "اتلغت السلة. مفيش طلب اتعمل ولا حاجة اتخصمت.",
+    simulatedOrderPlaced: "الطلب التجريبي اتسجل تمام",
     orderId: "رقم الطلب",
     budgetRemaining: "الميزانية المتبقية",
     viewOrderHistory: "عرض سجل الطلبات",
@@ -139,6 +142,7 @@ const TEXT_BY_LANG: Record<PreferredLanguage, StoreComparisonStrings> = {
     budgetLeft: "المتبقي",
   },
   fr: {
+    brandName: "Eshtrely",
     storeComparison: "Comparaison des magasins",
     offersCount: (n) => `${n} offres`,
     withinBudget: "Dans le budget",
@@ -179,6 +183,7 @@ const TEXT_BY_LANG: Record<PreferredLanguage, StoreComparisonStrings> = {
     budgetLeft: "Budget restant",
   },
   de: {
+    brandName: "Eshtrely",
     storeComparison: "Shop-Vergleich",
     offersCount: (n) => `${n} Angebote`,
     withinBudget: "Im Budget",
@@ -219,6 +224,7 @@ const TEXT_BY_LANG: Record<PreferredLanguage, StoreComparisonStrings> = {
     budgetLeft: "Restbudget",
   },
   ja: {
+    brandName: "Eshtrely",
     storeComparison: "ストア比較",
     offersCount: (n) => `${n}件のオファー`,
     withinBudget: "予算内",

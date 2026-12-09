@@ -381,7 +381,7 @@ export default function CartPage({
             {!hasDeliveryDetails && (
               <div className="alert alert-warning" role="note">
                 Please add your location, phone number, and zip code in{" "}
-                <Link to="/settings">Settings</Link> so ShopWise AI can
+                <Link to="/settings">Settings</Link> so Eshtrely can
                 complete your purchase.
               </div>
             )}

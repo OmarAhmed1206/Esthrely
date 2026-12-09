@@ -36,7 +36,7 @@ export default function NavBar() {
               <path d="M19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16z" />
             </svg>
           </span>
-          <span>ShopWise AI</span>
+          <span>Eshtrely · اشتريلي</span>
           <span className="badge badge-demo">Demo — simulated stores</span>
         </div>
 

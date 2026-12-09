@@ -17,6 +17,7 @@ import {
   listMessages,
   listShoppingRequests,
   pollRequestUntilDone,
+  putProfile,
   rejectProposal,
   rejectRequest,
   selectOffer,
@@ -123,6 +124,7 @@ interface ShoppingPageProps {
   budget: Budget | null;
   cartCount?: number;
   language?: PreferredLanguage;
+  onLanguageChanged?: (lang: PreferredLanguage) => void;
   onRefreshConversations: () => Promise<Conversation[]>;
   onRefreshMemories: () => Promise<void>;
   onRefreshBudget: () => Promise<void>;
@@ -136,6 +138,7 @@ export default function ShoppingPage({
   budget,
   cartCount = 0,
   language = "en",
+  onLanguageChanged,
   onRefreshConversations,
   onRefreshMemories,
   onRefreshBudget,
@@ -993,11 +996,82 @@ export default function ShoppingPage({
                       <span className="brand-mark" aria-hidden="true">
                         <BrandIcon size={20} />
                       </span>
-                      <span>ShopWise AI</span>
+                      <span>Eshtrely · اشتريلي</span>
                     </div>
                     <h2 className="welcome-heading">
-                      What are you looking for today?
+                      {language === "ar"
+                        ? "أهلاً بيك في اشتريلي!"
+                        : "Welcome to Eshtrely!"}
                     </h2>
+                    <div
+                      className="card form-stack"
+                      style={{
+                        maxWidth: "600px",
+                        textAlign: "start",
+                        gap: "10px",
+                        marginTop: "8px",
+                      }}
+                    >
+                      <p style={{ margin: 0, fontSize: "0.94rem", lineHeight: 1.55 }}>
+                        <strong>English:</strong> Welcome! Tell me your{" "}
+                        <strong>name</strong> and what you&apos;d like to buy. Pick your{" "}
+                        <strong>preferred language</strong> below, and feel free to set a{" "}
+                        <strong>budget</strong> if you want (optional — I can search all
+                        prices too!).
+                      </p>
+                      <p
+                        dir="rtl"
+                        style={{ margin: 0, fontSize: "0.94rem", lineHeight: 1.65 }}
+                      >
+                        <strong>مصري:</strong> أهلاً بيك في <strong>اشتريلي</strong>! قولي{" "}
+                        <strong>اسمك إيه</strong> وعايز تشتري إيه. اختار{" "}
+                        <strong>اللغة اللي تحبها</strong> تحت، ولو حابب تحط{" "}
+                        <strong>ميزانية</strong> قولي (اختياري — لو محددتش هجبلك كل
+                        الأسعار عادي!).
+                      </p>
+                      <div
+                        className="row-actions"
+                        style={{ flexWrap: "wrap", gap: "8px", marginTop: "4px" }}
+                      >
+                        {(
+                          [
+                            ["en", "English"],
+                            ["ar", "مصري (Arabic)"],
+                            ["fr", "Français"],
+                            ["de", "Deutsch"],
+                            ["ja", "日本語"],
+                          ] as Array<[PreferredLanguage, string]>
+                        ).map(([code, label]) => (
+                          <button
+                            key={code}
+                            type="button"
+                            className={`btn btn-pill ${
+                              language === code ? "btn-primary" : "btn-secondary"
+                            }`}
+                            style={{ padding: "5px 12px", fontSize: "0.82rem" }}
+                            onClick={async () => {
+                              try {
+                                const updated = await putProfile({
+                                  preferred_language: code,
+                                });
+                                onLanguageChanged?.(updated.preferred_language);
+                              } catch {
+                                onLanguageChanged?.(code);
+                              }
+                            }}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                        <Link
+                          to="/settings"
+                          className="btn btn-secondary btn-pill"
+                          style={{ padding: "5px 12px", fontSize: "0.82rem" }}
+                        >
+                          {language === "ar" ? "تحديد ميزانية (اختياري)" : "Set optional budget"}
+                        </Link>
+                      </div>
+                    </div>
                   </div>
                 ) : (
                   <section className="chat-thread" aria-label="Messages">
@@ -1022,7 +1096,7 @@ export default function ShoppingPage({
                               {m.role === "assistant" && (
                                 <div className="ai-identity">
                                   <BrandIcon size={14} />
-                                  <span>ShopWise AI</span>
+                                  <span>{t.brandName}</span>
                                 </div>
                               )}
                               <div>{m.content}</div>
@@ -1075,10 +1149,12 @@ export default function ShoppingPage({
             onKeyDown={handleKeyDown}
             placeholder={
               aiBusy
-                ? "ShopWise AI is thinking..."
+                ? `${t.brandName} is thinking...`
                 : listening
                   ? "Listening... speak now"
-                  : "What are you looking for today?"
+                  : language === "ar"
+                    ? "عايز تدور على إيه النهاردة؟"
+                    : "What are you looking for today?"
             }
             disabled={aiBusy}
           />

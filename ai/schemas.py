@@ -83,6 +83,8 @@ class ShoppingIntent(BaseModel):
     preferred_attributes: dict[str, str] = Field(default_factory=dict)
     excluded_attributes: dict[str, list[str]] = Field(default_factory=dict)
     explicit_budget: str | None = None
+    min_budget: str | None = None
+    ignore_budget: bool = False
     budget_action: Literal["set", "add"] = "set"
     remember_request: bool = False
     applied_memory_ids: list[str] = Field(default_factory=list)

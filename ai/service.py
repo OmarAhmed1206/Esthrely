@@ -244,6 +244,14 @@ _ADD_BUDGET_WORD_RE = re.compile(
     r"\b(?:add|on\s*top|increase|top\s+up|plus)\b|أضف|اضف|زود|زيادة",
     re.IGNORECASE,
 )
+_IGNORE_BUDGET_WORD_RE = re.compile(
+    r"\b(?:without\s+(?:the\s+|a\s+)?budget|no\s+budget|ignore\s+(?:the\s+)?budget|any\s+price|all\s+prices|unbounded)\b|من\s+غير\s+ميزانية|بدون\s+ميزانية|بكل\s+ال[أا]سعار|اي\s+سعر|أي\s+سعر|مش\s+مهم\s+السعر",
+    re.IGNORECASE,
+)
+_PRICE_RANGE_WORD_RE = re.compile(
+    r"(?:\bbetween\b|\bfrom\b|من)\s*(?:egp|le|l\.e\.?|جنيه)?\s*([0-9][0-9,]*(?:\.[0-9]+)?(?:\s*(?:k|m|thousands?|millions?|ألف|الف|الاف|آلاف|مليون))?)\s*(?:\band\b|\bto\b|لـ?|إلى|الى|-)\s*(?:egp|le|l\.e\.?|جنيه)?\s*([0-9][0-9,]*(?:\.[0-9]+)?(?:\s*(?:k|m|thousands?|millions?|ألف|الف|الاف|آلاف|مليون))?)",
+    re.IGNORECASE,
+)
 
 
 def _finalise_intent(raw: ShoppingIntent, message: str) -> ShoppingIntent:
@@ -257,6 +265,22 @@ def _finalise_intent(raw: ShoppingIntent, message: str) -> ShoppingIntent:
     }
     data["excluded_attributes"] = _clean_excluded(data["excluded_attributes"], allow_extra_keys=dynamic)
     data["explicit_budget"] = _grounded_budget(data.get("explicit_budget"), message)
+    data["min_budget"] = _grounded_budget(data.get("min_budget"), message)
+    range_match = _PRICE_RANGE_WORD_RE.search(message)
+    if range_match:
+        low = parse_money(range_match.group(1))
+        high = parse_money(range_match.group(2))
+        if low is not None and high is not None:
+            if low > high:
+                low, high = high, low
+            data["min_budget"] = f"{low:.2f}"
+            data["explicit_budget"] = f"{high:.2f}"
+    data["ignore_budget"] = bool(data.get("ignore_budget")) or bool(
+        _IGNORE_BUDGET_WORD_RE.search(message)
+    )
+    if data["ignore_budget"]:
+        data["explicit_budget"] = None
+        data["min_budget"] = None
     if data["explicit_budget"] and _ADD_BUDGET_WORD_RE.search(message):
         data["budget_action"] = "add"
     elif data.get("budget_action") not in ("set", "add"):
@@ -289,10 +313,12 @@ def _finalise_intent(raw: ShoppingIntent, message: str) -> ShoppingIntent:
             data["product_type"] = data["product_type"] or "general_product"
             data["summary"] = build_summary(data)
         else:
-            data["clarification_question"] = (
-                data["clarification_question"]
-                or "Hi! Tell me any product you want to shop for and your preferences."
+            default_clarif = (
+                "أهلاً بيك في اشتريلي! قولي تحب تدور على إيه، وإيه اسمك وتحب نتكلم بأي لغة؟ لو عايز تحدد ميزانية قولي، ولو مش حابب هجبلك كل الأسعار عادي."
+                if data["language"] == "ar"
+                else "Welcome to Eshtrely! Tell me any product you want to shop for, your name, or your preferred language. You can also set a budget if you'd like, or search all prices!"
             )
+            data["clarification_question"] = data["clarification_question"] or default_clarif
             data["summary"] = data["summary"] or "Clarification requested"
         return ShoppingIntent.model_validate(data)
 

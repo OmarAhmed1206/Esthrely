@@ -39,6 +39,34 @@ _TERMINAL_STATUSES = {
 }
 
 
+def _smart_conversation_title(message: str) -> str:
+    cleaned = message.strip()
+    low = cleaned.lower().rstrip("!.؟?، ")
+    greetings = {
+        "hi",
+        "hello",
+        "hey",
+        "yo",
+        "hola",
+        "salam",
+        "good morning",
+        "good evening",
+        "اهلا",
+        "أهلا",
+        "أهلاً",
+        "سلام",
+        "السلام عليكم",
+        "ازيك",
+        "عامل ايه",
+        "صباح الخير",
+        "مساء الخير",
+    }
+    if not low or low in greetings or len(low) <= 3:
+        is_ar = any("\u0600" <= ch <= "\u06FF" for ch in cleaned)
+        return "محادثة تسوق جديدة" if is_ar else "New Shopping Chat"
+    return cleaned[:60]
+
+
 async def start_request(
     session: AsyncSession, user_id: UUID, body: ShoppingRequestCreate
 ) -> ShoppingRequestAccepted:
@@ -56,7 +84,9 @@ async def start_request(
             )
 
     if body.conversation_id is None:
-        conv = await repo.create_conversation(session, user_id, body.message[:60])
+        conv = await repo.create_conversation(
+            session, user_id, _smart_conversation_title(body.message)
+        )
     else:
         conv = await repo.get_conversation(session, user_id, body.conversation_id)
         if conv is None:

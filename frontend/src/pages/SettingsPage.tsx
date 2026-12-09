@@ -834,7 +834,7 @@ export default function SettingsPage({
             )}
           </div>
           <p className="muted" style={{ margin: 0, fontSize: "0.85rem" }}>
-            Save your delivery location, phone number, and zip code so ShopWise AI
+            Save your delivery location, phone number, and zip code so Eshtrely
             has everything needed to complete a purchase after your approval.
           </p>
 
@@ -1113,7 +1113,7 @@ export default function SettingsPage({
               }}
             />
             <span>
-              Allow ShopWise AI to automatically use these details to complete a
+              Allow Eshtrely to automatically use these details to complete a
               purchase after I explicitly approve it
             </span>
           </label>
@@ -1140,7 +1140,7 @@ export default function SettingsPage({
       <section className="card form-stack">
         <h2 className="section-title">Purchase Safety</h2>
         <div className="alert alert-warning" role="note" style={{ margin: 0 }}>
-          All purchases require your explicit approval. ShopWise AI never
+          All purchases require your explicit approval. Eshtrely never
           completes a purchase without your confirmation.
         </div>
       </section>

@@ -311,13 +311,24 @@ def _kind(text: str, match: re.Match[str], default: str = "required") -> str:
     return default
 
 
-_GREETING_RE = re.compile(r"^\s*(?:hi|hello|hey|help|what\s+can\s+you\s+do|good\s+(?:morning|evening))\b[?.! ]*$", re.IGNORECASE)
+_GREETING_RE = re.compile(
+    r"^\s*(?:hi|hello|hey|help|what\s+can\s+you\s+do|good\s+(?:morning|evening)|أهلا|اهلا|سلام|السلام\s+عليكم|ازيك|عامل\s+ايه|مساء\s+الخير|صباح\s+الخير)\b[?.!، ]*$",
+    re.IGNORECASE,
+)
 _ADD_BUDGET_RE = re.compile(
     r"\b(?:add|on\s*top|increase|top\s+up|plus)\b|أضف|اضف|زود|زيادة",
     re.IGNORECASE,
 )
 _BUDGET_SETUP_RE = re.compile(
     r"\b(?:budget|ميزانية)\b",
+    re.IGNORECASE,
+)
+_IGNORE_BUDGET_RE = re.compile(
+    r"\b(?:without\s+(?:the\s+|a\s+)?budget|no\s+budget|ignore\s+(?:the\s+)?budget|any\s+price|all\s+prices|unbounded)\b|من\s+غير\s+ميزانية|بدون\s+ميزانية|بكل\s+ال[أا]سعار|اي\s+سعر|أي\s+سعر|مش\s+مهم\s+السعر",
+    re.IGNORECASE,
+)
+_PRICE_RANGE_RE = re.compile(
+    r"(?:\bbetween\b|\bfrom\b|من)\s*(?:egp|le|l\.e\.?|جنيه)?\s*([0-9][0-9,]*(?:\.[0-9]+)?(?:\s*(?:k|m|thousands?|millions?|ألف|الف|الاف|آلاف|مليون))?)\s*(?:\band\b|\bto\b|لـ?|إلى|الى|-)\s*(?:egp|le|l\.e\.?|جنيه)?\s*([0-9][0-9,]*(?:\.[0-9]+)?(?:\s*(?:k|m|thousands?|millions?|ألف|الف|الاف|آلاف|مليون))?)",
     re.IGNORECASE,
 )
 
@@ -371,7 +382,11 @@ def _mock_parse(payload: dict[str, Any]) -> dict[str, Any]:
 
     if not remember and not shoe and dynamic:
         if _GREETING_RE.match(message):
-            clarification = "Hi! Tell me any product you want to shop for and your preferences. You can also tell me your budget (e.g. 'Set my budget to 2000 EGP') or set it in Settings."
+            prof_lang = str((payload.get("profile") or {}).get("preferred_language", "en"))
+            if prof_lang == "ar" or any("\u0600" <= ch <= "\u06FF" for ch in message):
+                clarification = "أهلاً بيك في اشتريلي! قولي اسمك إيه وتحب نتكلم بأي لغة؟ ولو حابب تحط ميزانية قولي، ولو مش حابب هجبلك كل الأسعار عادي."
+            else:
+                clarification = "Welcome to Eshtrely! What's your name, and which language do you prefer? You can also set a budget if you'd like, or just ask for any product across all prices."
         elif budget and _BUDGET_SETUP_RE.search(message) and not any(
             kw in message.lower()
             for kw in ("buy", "find", "search", "shop", "want", "need", "get me", "show me", "looking for")

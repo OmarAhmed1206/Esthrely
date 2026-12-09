@@ -325,7 +325,7 @@ describe("ShopWise AI Workspace App", () => {
 
     // Welcome heading sits directly on the ambient background (no .card class)
     const welcomeHeading = screen.getByRole("heading", {
-      name: "What are you looking for today?",
+      name: "Welcome to Eshtrely!",
     });
     expect(welcomeHeading.closest(".card")).toBeNull();
 
@@ -763,11 +763,11 @@ describe("ShopWise AI Workspace App", () => {
     renderAt("/shopping/conv-1");
 
     await user.click(await screen.findByRole("button", { name: "Logout" }));
-    expect(screen.getByText("Log out of ShopWise AI?")).toBeInTheDocument();
+    expect(screen.getByText("Log out of Eshtrely?")).toBeInTheDocument();
     expect(api.clearToken).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByText("Log out of ShopWise AI?")).toBeNull();
+    expect(screen.queryByText("Log out of Eshtrely?")).toBeNull();
     expect(api.clearToken).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("button", { name: "Logout" }));

@@ -921,7 +921,8 @@ async def create_order_for_request(
             Decimal("0.00"),
         )
         live_total = item_price + delivery_fee
-        await add_budget_spend(session, user_id, live_total)
+        if result.get("budget_limit") is not None:
+            await add_budget_spend(session, user_id, live_total)
 
         order = Order(
             user_id=user_id,
