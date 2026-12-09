@@ -294,15 +294,15 @@ export default function CartPage({
 
               <div className="grid-3 tabular">
                 <div className="metric-tile">
-                  <div className="muted">Subtotal</div>
+                  <div className="muted">{st.subtotal}</div>
                   <strong>{formatMoney(group.item_subtotal, language)}</strong>
                 </div>
                 <div className="metric-tile">
-                  <div className="muted">Delivery</div>
+                  <div className="muted">{st.deliveryLabel}</div>
                   <strong>{formatMoney(group.delivery_total, language)}</strong>
                 </div>
                 <div className="metric-tile">
-                  <div className="muted">{group.store_name} total</div>
+                  <div className="muted">{group.store_name} {st.totalLabel}</div>
                   <strong style={{ color: "var(--accent)" }}>
                     {formatMoney(group.store_total, language)}
                   </strong>
@@ -322,24 +322,24 @@ export default function CartPage({
               }}
             >
               <h2 className="section-title" style={{ margin: 0 }}>
-                Checkout Summary
+                {st.checkoutSummary}
               </h2>
               <Link to="/settings" className="btn btn-secondary btn-pill">
-                Edit payment &amp; delivery in Settings
+                {st.editSettings}
               </Link>
             </div>
 
             <div className="grid-3">
               <div className="metric-tile">
-                <div className="muted">Payment method</div>
+                <div className="muted">{st.paymentMethod}</div>
                 <strong>
                   {paymentMethod === "cash"
-                    ? "Cash on Delivery"
-                    : "Credit Card (Future feature)"}
+                    ? st.cashOnDelivery
+                    : st.creditCardFuture}
                 </strong>
               </div>
               <div className="metric-tile">
-                <div className="muted">Delivery details</div>
+                <div className="muted">{st.deliveryDetails}</div>
                 {hasDeliveryDetails ? (
                   <span style={{ fontSize: "0.86rem" }}>
                     {[
@@ -362,12 +362,12 @@ export default function CartPage({
                   </span>
                 ) : (
                   <span className="muted" style={{ fontSize: "0.85rem" }}>
-                    Missing address, phone, or zip code
+                    {st.missingDelivery}
                   </span>
                 )}
               </div>
               <div className="metric-tile tabular">
-                <div className="muted">Cart grand total</div>
+                <div className="muted">{st.cartGrandTotal}</div>
                 <strong style={{ color: "var(--accent)", fontSize: "1.1rem" }}>
                   {formatMoney(cart.grand_total, language)}
                 </strong>

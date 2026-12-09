@@ -27,7 +27,7 @@ import BasketSummary from "../components/BasketSummary";
 import BrandIcon from "../components/BrandIcon";
 import MemoryCard from "../components/MemoryCard";
 import OfferCard from "../components/OfferCard";
-import { getUiText, type PreferredLanguage } from "../i18n";
+import { getSiteText, getUiText, type PreferredLanguage } from "../i18n";
 import type {
   ApproveResult,
   Budget,
@@ -146,6 +146,7 @@ export default function ShoppingPage({
   onOpenMobileSidebar,
 }: ShoppingPageProps) {
   const t = getUiText(language);
+  const st = getSiteText(language);
   const navigate = useNavigate();
 
   const [messages, setMessages] = useState<Message[]>([]);
@@ -999,9 +1000,7 @@ export default function ShoppingPage({
                       <span>Eshtrely · اشتريلي</span>
                     </div>
                     <h2 className="welcome-heading">
-                      {language === "ar"
-                        ? "أهلاً بيك في اشتريلي!"
-                        : "Welcome to Eshtrely!"}
+                      {st.welcomeHeading}
                     </h2>
                     <div
                       className="card form-stack"
@@ -1068,7 +1067,7 @@ export default function ShoppingPage({
                           className="btn btn-secondary btn-pill"
                           style={{ padding: "5px 12px", fontSize: "0.82rem" }}
                         >
-                          {language === "ar" ? "تحديد ميزانية (اختياري)" : "Set optional budget"}
+                          {st.setOptionalBudget}
                         </Link>
                       </div>
                     </div>
@@ -1122,7 +1121,7 @@ export default function ShoppingPage({
                       <span className="thinking-dot" />
                       <span className="thinking-dot" />
                     </span>
-                    <span className="thinking-label">Thinking...</span>
+                    <span className="thinking-label">{st.thinkingLabel}</span>
                   </div>
                 )}
 
@@ -1149,12 +1148,10 @@ export default function ShoppingPage({
             onKeyDown={handleKeyDown}
             placeholder={
               aiBusy
-                ? `${t.brandName} is thinking...`
+                ? `${t.brandName} — ${st.thinkingLabel}`
                 : listening
-                  ? "Listening... speak now"
-                  : language === "ar"
-                    ? "عايز تدور على إيه النهاردة؟"
-                    : "What are you looking for today?"
+                  ? st.listeningLabel
+                  : st.composerPlaceholder
             }
             disabled={aiBusy}
           />

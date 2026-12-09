@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { formatMoney } from "../api";
-import { getUiText, type PreferredLanguage } from "../i18n";
+import { getSiteText, getUiText, type PreferredLanguage } from "../i18n";
 import type { ApproveResult, ShoppingResult } from "../types";
 
 interface BasketSummaryProps {
@@ -209,7 +209,7 @@ export default function BasketSummary({
             {t.budgetRemaining}: {formatMoney(order.budget_remaining, language)}
           </div>
           <div className="row-actions" style={{ gap: "12px" }}>
-            <Link to="/cart">View Cart</Link>
+            <Link to="/cart">{getSiteText(language).viewCart}</Link>
             <Link to="/orders">{t.viewOrderHistory}</Link>
           </div>
         </div>

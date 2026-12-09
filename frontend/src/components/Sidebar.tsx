@@ -377,16 +377,16 @@ export default function Sidebar({
             )}
 
             {/* C. Conversation History */}
-            <section className="sidebar-group" aria-label="Your conversations">
-              <div className="sidebar-group-title">Your conversations</div>
+            <section className="sidebar-group" aria-label={getSiteText(language).yourConversations}>
+              <div className="sidebar-group-title">{getSiteText(language).yourConversations}</div>
 
               {recentConversations.length === 0 ? (
                 <p className="sidebar-empty">
                   {visibleConversations.length === 0
-                    ? "No conversations yet."
+                    ? getSiteText(language).noConversationsYet
                     : pinnedConversations.length > 0 && !query
-                      ? "All conversations are pinned."
-                      : "No matching conversations."}
+                      ? getSiteText(language).allPinned
+                      : getSiteText(language).noMatchingConvs}
                 </p>
               ) : (
                 <>
@@ -417,7 +417,7 @@ export default function Sidebar({
                 onClick={() => setMemoriesExpanded((prev) => !prev)}
               >
                 <span className="sidebar-group-title" style={{ margin: 0 }}>
-                  Your AI Memories
+                  {getSiteText(language).aiMemories}
                 </span>
                 <span className="sidebar-count-wrap">
                   <span className="sidebar-count">{memories.length}</span>
@@ -434,10 +434,10 @@ export default function Sidebar({
               {memoriesExpanded && (
                 <div className="sidebar-memories-body">
                   {memoriesLoading ? (
-                    <p className="sidebar-empty">Loading memories...</p>
+                    <p className="sidebar-empty">{getSiteText(language).loadingMemories}</p>
                   ) : memories.length === 0 ? (
                     <p className="sidebar-empty">
-                      No saved memories yet. Ask the AI to remember a preference.
+                      {getSiteText(language).noMemoriesYet}
                     </p>
                   ) : (
                     <ul className="sidebar-memory-list">
@@ -454,8 +454,8 @@ export default function Sidebar({
                             }`}
                           >
                             {mem.constraint_type === "required"
-                              ? "Required"
-                              : "Preferred"}
+                              ? getSiteText(language).requiredTag
+                              : getSiteText(language).preferredTag}
                           </span>
                         </li>
                       ))}

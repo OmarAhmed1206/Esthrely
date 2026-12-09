@@ -4,7 +4,7 @@ import {
   formatVariantParts,
   isExternalHttpUrl,
 } from "../api";
-import { formatLocalizedNumber, getUiText, type PreferredLanguage } from "../i18n";
+import { formatLocalizedNumber, getSiteText, getUiText, type PreferredLanguage } from "../i18n";
 import type { CandidateOffer } from "../types";
 
 interface OfferCardProps {
@@ -23,6 +23,7 @@ export default function OfferCard({
   language = "en",
 }: OfferCardProps) {
   const t = getUiText(language);
+  const st = getSiteText(language);
   const specsMap =
     offer.specifications && Object.keys(offer.specifications).length > 0
       ? offer.specifications
@@ -113,7 +114,7 @@ export default function OfferCard({
       <div className="muted" style={{ fontSize: "0.84rem" }}>
         {variantParts.length > 0 && (
           <div style={{ marginBottom: "4px" }}>
-            <strong style={{ color: "var(--text)" }}>Specs: </strong>
+            <strong style={{ color: "var(--text)" }}>{st.specsLabel}: </strong>
             {variantParts
               .map((part) => formatLocalizedNumber(part, language))
               .join(" · ")}
@@ -132,7 +133,7 @@ export default function OfferCard({
         </span>
         {offer.search_query && (
           <span className="badge" title="Exact search query used">
-            Search: &ldquo;{offer.search_query}&rdquo;
+            {st.searchLabel}: &ldquo;{offer.search_query}&rdquo;
           </span>
         )}
       </div>
