@@ -252,6 +252,64 @@ _PRICE_RANGE_WORD_RE = re.compile(
     r"(?:\bbetween\b|\bfrom\b|من)\s*(?:egp|le|l\.e\.?|جنيه)?\s*([0-9][0-9,]*(?:\.[0-9]+)?(?:\s*(?:k|m|thousands?|millions?|ألف|الف|الاف|آلاف|مليون))?)\s*(?:\band\b|\bto\b|لـ?|إلى|الى|-)\s*(?:egp|le|l\.e\.?|جنيه)?\s*([0-9][0-9,]*(?:\.[0-9]+)?(?:\s*(?:k|m|thousands?|millions?|ألف|الف|الاف|آلاف|مليون))?)",
     re.IGNORECASE,
 )
+_PIN_RE = re.compile(
+    r"(?:\bpin\b|البين|الرقم\s+السري|باسورد\s+العنوان)\s*(?:is|=|:|هو)?\s*([A-Za-z0-9]{4,20})",
+    re.IGNORECASE,
+)
+_NAME_RE = re.compile(
+    r"(?:\b(?:my\s+name\s+is|i\s+am|i'm)\s+([A-Za-z][A-Za-z\s]{1,30})|(?:اسمي|أنا|انا)\s+([\u0621-\u064A]{2,25}))",
+    re.IGNORECASE,
+)
+
+
+def _merge_settings_action(raw_sa: Any, message: str) -> dict[str, Any] | None:
+    sa = dict(raw_sa) if isinstance(raw_sa, dict) else {}
+    low = message.lower()
+
+    # Theme
+    if any(k in low for k in ("dark mode", "dark theme", "الوضع الليلي", "الوضع الداكن", "خليه غامق", "دارك")):
+        sa.setdefault("theme", "dark")
+    elif any(k in low for k in ("light mode", "light theme", "الوضع النهاري", "الوضع الفاتح", "خليه فاتح", "لايت")):
+        sa.setdefault("theme", "light")
+
+    # Cursor glow
+    if any(k in low for k in ("disable cursor", "turn off cursor", "hide cursor", "no cursor", "اقفل الماوس", "اقفل إضاءة الماوس", "الغي الماوس", "وقف المؤشر")):
+        sa.setdefault("cursor_glow_enabled", False)
+    elif any(k in low for k in ("enable cursor", "turn on cursor", "show cursor", "شغل الماوس", "شغل إضاءة الماوس", "افتح المؤشر")):
+        sa.setdefault("cursor_glow_enabled", True)
+
+    # Text size
+    if any(k in low for k in ("larger text", "large text", "bigger text", "increase text", "كبر الخط", "خط كبير")):
+        sa.setdefault("text_size", "large")
+    elif any(k in low for k in ("normal text", "smaller text", "default text", "صغر الخط", "خط عادي")):
+        sa.setdefault("text_size", "normal")
+
+    # Language switch
+    if any(k in low for k in ("switch to arabic", "change language to arabic", "speak arabic", "talk in arabic", "egyptian arabic", "بالعربي", "بالمصري", "خلي اللغة عربي", "خلي اللغة مصري", "غير اللغة للعربي")):
+        sa.setdefault("preferred_language", "ar")
+    elif any(k in low for k in ("switch to english", "change language to english", "speak english", "talk in english", "بالانجليزي", "بالإنجليزي", "خلي اللغة انجليزي")):
+        sa.setdefault("preferred_language", "en")
+    elif any(k in low for k in ("switch to french", "change language to french", "speak french", "بالفرنساوي", "فرنسي")):
+        sa.setdefault("preferred_language", "fr")
+    elif any(k in low for k in ("switch to german", "change language to german", "speak german", "بالألماني", "ألماني")):
+        sa.setdefault("preferred_language", "de")
+    elif any(k in low for k in ("switch to japanese", "change language to japanese", "speak japanese", "بالياباني", "ياباني")):
+        sa.setdefault("preferred_language", "ja")
+
+    # PIN extraction
+    pin_m = _PIN_RE.search(message)
+    if pin_m and not sa.get("address_pin"):
+        sa["address_pin"] = pin_m.group(1).strip()
+
+    # Name extraction (only if no shopping keywords)
+    name_m = _NAME_RE.search(message)
+    if name_m and not sa.get("full_name"):
+        candidate_name = (name_m.group(1) or name_m.group(2) or "").strip()
+        if candidate_name and candidate_name.lower() not in ("looking", "shopping", "buying", "عايز", "محتاج"):
+            sa["full_name"] = candidate_name
+
+    cleaned = {k: v for k, v in sa.items() if v is not None}
+    return cleaned or None
 
 
 def _finalise_intent(raw: ShoppingIntent, message: str) -> ShoppingIntent:
@@ -291,6 +349,7 @@ def _finalise_intent(raw: ShoppingIntent, message: str) -> ShoppingIntent:
     data["category"] = (str(data["category"]).strip().lower() or None) if data.get("category") else None
     data["clarification_question"] = _clip(data.get("clarification_question"), 300) or None
     data["summary"] = _clip(data.get("summary"), 300)
+    data["settings_action"] = _merge_settings_action(data.get("settings_action"), message)
 
     asks_remember = data["intent_type"] == "remember" or bool(data["remember_request"])
     if asks_remember:
@@ -307,8 +366,11 @@ def _finalise_intent(raw: ShoppingIntent, message: str) -> ShoppingIntent:
 
     data["remember_request"] = False
     if dynamic:
+        is_special_setup = data.get("product_type") in ("settings_update", "budget_setup") or data.get("category") in ("settings", "budget")
         has_product = bool((data["product_type"] or data["search_text"]) and not data["clarification_question"])
-        if has_product:
+        if is_special_setup:
+            data["summary"] = data["summary"] or ("Settings update" if data.get("product_type") == "settings_update" else "Budget setup")
+        elif has_product:
             data["category"] = data["category"] or "general"
             data["product_type"] = data["product_type"] or "general_product"
             data["summary"] = build_summary(data)

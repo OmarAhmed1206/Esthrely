@@ -279,6 +279,7 @@ class ShoppingResultOut(BaseModel):
     intent_summary: str | None = None
     clarification_question: str | None = None
     error_message: str | None = None
+    ui_actions: dict[str, Any] | None = None
     applied_memories: list[AppliedMemoryOut] = Field(default_factory=list)
     ignored_memories: list[AppliedMemoryOut] = Field(default_factory=list)
     memory_proposals: list[MemoryProposalOut] = Field(default_factory=list)

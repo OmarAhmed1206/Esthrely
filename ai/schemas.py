@@ -63,6 +63,32 @@ ConstraintType = Literal["required", "preferred"]
 # ==========================================================================
 # Pydantic schemas (P1.10)
 # ==========================================================================
+class SettingsAction(BaseModel):
+    """Optional settings or profile updates requested in chat."""
+
+    model_config = ConfigDict(extra="forbid", coerce_numbers_to_str=True)
+
+    preferred_language: Literal["en", "ar", "fr", "de", "ja"] | None = None
+    full_name: str | None = None
+    phone_number: str | None = None
+    address_line: str | None = None
+    city: str | None = None
+    governorate: str | None = None
+    zip_code: str | None = None
+    apartment_number: str | None = None
+    door_number: str | None = None
+    emergency_address: str | None = None
+    address_pin: str | None = None
+    payment_method: Literal["cash", "credit_card"] | None = None
+    auto_complete_on_approval: bool | None = None
+    theme: Literal["light", "dark", "system"] | None = None
+    cursor_glow_enabled: bool | None = None
+    text_size: Literal["normal", "large"] | None = None
+    high_contrast: bool | None = None
+    reduced_effects: bool | None = None
+    reduced_motion: bool | None = None
+
+
 class ShoppingIntent(BaseModel):
     """What the user wants, with hard (required/excluded) and soft (preferred)
     attributes kept apart.
@@ -89,6 +115,7 @@ class ShoppingIntent(BaseModel):
     remember_request: bool = False
     applied_memory_ids: list[str] = Field(default_factory=list)
     clarification_question: str | None = None
+    settings_action: SettingsAction | None = None
 
 
 class MemoryCandidate(BaseModel):

@@ -28,6 +28,7 @@ import BrandIcon from "../components/BrandIcon";
 import MemoryCard from "../components/MemoryCard";
 import OfferCard from "../components/OfferCard";
 import { getSiteText, getUiText, type PreferredLanguage } from "../i18n";
+import { applyUiPreferences, loadUiPreferences, type UiPreferences } from "./SettingsPage";
 import type {
   ApproveResult,
   Budget,
@@ -158,15 +159,54 @@ export default function ShoppingPage({
     Record<string, ApproveResult>
   >({});
 
-  const upsertResult = useCallback((next: ShoppingResult) => {
-    setResults((prev) => {
-      const idx = prev.findIndex((r) => r.request_id === next.request_id);
-      if (idx === -1) return [...prev, next];
-      const copy = [...prev];
-      copy[idx] = next;
-      return copy;
-    });
-  }, []);
+  const appliedUiActionsRef = useRef<Set<string>>(new Set());
+
+  const upsertResult = useCallback(
+    (next: ShoppingResult) => {
+      if (
+        next.ui_actions &&
+        !appliedUiActionsRef.current.has(next.request_id)
+      ) {
+        appliedUiActionsRef.current.add(next.request_id);
+        const actions = next.ui_actions;
+        if (typeof actions.preferred_language === "string") {
+          onLanguageChanged?.(actions.preferred_language as PreferredLanguage);
+        }
+        const curPrefs = loadUiPreferences();
+        const nextPrefs: UiPreferences = { ...curPrefs };
+        let prefsChanged = false;
+        for (const key of [
+          "theme",
+          "cursorGlowEnabled",
+          "textSize",
+          "highContrast",
+          "reducedEffects",
+          "reducedMotion",
+        ] as const) {
+          if (key in actions && actions[key] !== undefined) {
+            (nextPrefs as unknown as Record<string, unknown>)[key] = actions[key];
+            prefsChanged = true;
+          }
+        }
+        if (prefsChanged) {
+          try {
+            sessionStorage.setItem("shopwise_ui_prefs", JSON.stringify(nextPrefs));
+          } catch {
+            // Ignore storage errors
+          }
+          applyUiPreferences(nextPrefs);
+        }
+      }
+      setResults((prev) => {
+        const idx = prev.findIndex((r) => r.request_id === next.request_id);
+        if (idx === -1) return [...prev, next];
+        const copy = [...prev];
+        copy[idx] = next;
+        return copy;
+      });
+    },
+    [onLanguageChanged]
+  );
 
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -1002,75 +1042,90 @@ export default function ShoppingPage({
                     <h2 className="welcome-heading">
                       {st.welcomeHeading}
                     </h2>
-                    <div
-                      className="card form-stack"
-                      style={{
-                        maxWidth: "600px",
-                        textAlign: "start",
-                        gap: "10px",
-                        marginTop: "8px",
-                      }}
-                    >
-                      <p style={{ margin: 0, fontSize: "0.94rem", lineHeight: 1.55 }}>
-                        <strong>English:</strong> Welcome! Tell me your{" "}
-                        <strong>name</strong> and what you&apos;d like to buy. Pick your{" "}
-                        <strong>preferred language</strong> below, and feel free to set a{" "}
-                        <strong>budget</strong> if you want (optional — I can search all
-                        prices too!).
-                      </p>
-                      <p
-                        dir="rtl"
-                        style={{ margin: 0, fontSize: "0.94rem", lineHeight: 1.65 }}
-                      >
-                        <strong>مصري:</strong> أهلاً بيك في <strong>اشتريلي</strong>! قولي{" "}
-                        <strong>اسمك إيه</strong> وعايز تشتري إيه. اختار{" "}
-                        <strong>اللغة اللي تحبها</strong> تحت، ولو حابب تحط{" "}
-                        <strong>ميزانية</strong> قولي (اختياري — لو محددتش هجبلك كل
-                        الأسعار عادي!).
-                      </p>
-                      <div
-                        className="row-actions"
-                        style={{ flexWrap: "wrap", gap: "8px", marginTop: "4px" }}
-                      >
-                        {(
-                          [
-                            ["en", "English"],
-                            ["ar", "مصري (Arabic)"],
-                            ["fr", "Français"],
-                            ["de", "Deutsch"],
-                            ["ja", "日本語"],
-                          ] as Array<[PreferredLanguage, string]>
-                        ).map(([code, label]) => (
-                          <button
-                            key={code}
-                            type="button"
-                            className={`btn btn-pill ${
-                              language === code ? "btn-primary" : "btn-secondary"
-                            }`}
-                            style={{ padding: "5px 12px", fontSize: "0.82rem" }}
-                            onClick={async () => {
-                              try {
-                                const updated = await putProfile({
-                                  preferred_language: code,
-                                });
-                                onLanguageChanged?.(updated.preferred_language);
-                              } catch {
-                                onLanguageChanged?.(code);
-                              }
-                            }}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                        <Link
-                          to="/settings"
-                          className="btn btn-secondary btn-pill"
-                          style={{ padding: "5px 12px", fontSize: "0.82rem" }}
+                    {conversations.length === 0 &&
+                      (() => {
+                        try {
+                          return localStorage.getItem("eshtrely_onboarded") !== "1";
+                        } catch {
+                          return true;
+                        }
+                      })() && (
+                        <div
+                          className="card form-stack"
+                          style={{
+                            maxWidth: "600px",
+                            textAlign: "start",
+                            gap: "10px",
+                            marginTop: "8px",
+                          }}
                         >
-                          {st.setOptionalBudget}
-                        </Link>
-                      </div>
-                    </div>
+                          <p style={{ margin: 0, fontSize: "0.94rem", lineHeight: 1.55 }}>
+                            <strong>English:</strong> Welcome! Tell me your{" "}
+                            <strong>name</strong>, your <strong>delivery address + Pass PIN</strong>,
+                            and what you&apos;d like to buy. Pick your{" "}
+                            <strong>preferred language</strong> below, and feel free to set a{" "}
+                            <strong>budget</strong> if you want (optional — I can search all
+                            prices too!).
+                          </p>
+                          <p
+                            dir="rtl"
+                            style={{ margin: 0, fontSize: "0.94rem", lineHeight: 1.65 }}
+                          >
+                            <strong>مصري:</strong> أهلاً بيك في <strong>اشتريلي</strong>! قولي{" "}
+                            <strong>اسمك إيه</strong>، و<strong>عنوان التوصيل مع رقم سري (PIN)</strong>،
+                            وعايز تشتري إيه. اختار <strong>اللغة اللي تحبها</strong> تحت، ولو
+                            حابب تحط <strong>ميزانية</strong> قولي (اختياري — لو محددتش هجبلك كل
+                            الأسعار عادي!).
+                          </p>
+                          <div
+                            className="row-actions"
+                            style={{ flexWrap: "wrap", gap: "8px", marginTop: "4px" }}
+                          >
+                            {(
+                              [
+                                ["en", "English"],
+                                ["ar", "مصري (Arabic)"],
+                                ["fr", "Français"],
+                                ["de", "Deutsch"],
+                                ["ja", "日本語"],
+                              ] as Array<[PreferredLanguage, string]>
+                            ).map(([code, label]) => (
+                              <button
+                                key={code}
+                                type="button"
+                                className={`btn btn-pill ${
+                                  language === code ? "btn-primary" : "btn-secondary"
+                                }`}
+                                style={{ padding: "5px 12px", fontSize: "0.82rem" }}
+                                onClick={async () => {
+                                  try {
+                                    localStorage.setItem("eshtrely_onboarded", "1");
+                                  } catch {
+                                    // Ignore storage errors
+                                  }
+                                  try {
+                                    const updated = await putProfile({
+                                      preferred_language: code,
+                                    });
+                                    onLanguageChanged?.(updated.preferred_language);
+                                  } catch {
+                                    onLanguageChanged?.(code);
+                                  }
+                                }}
+                              >
+                                {label}
+                              </button>
+                            ))}
+                            <Link
+                              to="/settings"
+                              className="btn btn-secondary btn-pill"
+                              style={{ padding: "5px 12px", fontSize: "0.82rem" }}
+                            >
+                              {st.setOptionalBudget}
+                            </Link>
+                          </div>
+                        </div>
+                      )}
                   </div>
                 ) : (
                   <section className="chat-thread" aria-label="Messages">

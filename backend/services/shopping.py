@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 from collections.abc import AsyncIterator
 from decimal import Decimal
 from typing import Any
@@ -39,9 +40,34 @@ _TERMINAL_STATUSES = {
 }
 
 
+_INTRO_TITLE_RE = re.compile(
+    r"(?:\b(?:my\s+name\s+is|i\s+am|i'm)\b|اسمي|انا\s+[\u0621-\u064A]+|أنا\s+[\u0621-\u064A]+)",
+    re.IGNORECASE,
+)
+_ADDRESS_TITLE_RE = re.compile(
+    r"\b(?:address|pin|zip\s*code|apartment|door)\b|عنوان|العنوان|الرقم\s+السري|البين|شقة|باب",
+    re.IGNORECASE,
+)
+_SETTINGS_TITLE_RE = re.compile(
+    r"\b(?:dark\s+mode|light\s+mode|theme|cursor|larger\s+text|text\s+size|font\s+size|language)\b|الوضع\s+الليلي|الوضع\s+النهاري|الخط|الماوس|المؤشر|اللغة|الاعدادات|الإعدادات",
+    re.IGNORECASE,
+)
+
+
 def _smart_conversation_title(message: str) -> str:
     cleaned = message.strip()
     low = cleaned.lower().rstrip("!.؟?، ")
+    is_ar = any("\u0600" <= ch <= "\u06FF" for ch in cleaned)
+    if _INTRO_TITLE_RE.search(cleaned):
+        return "تعريف عن النفس" if is_ar else "Introduction"
+    if _ADDRESS_TITLE_RE.search(cleaned) and not any(
+        w in low for w in ("buy", "find", "search", "اشتري", "دور", "هات")
+    ):
+        return "تحديث العنوان" if is_ar else "Address Update"
+    if _SETTINGS_TITLE_RE.search(cleaned) and not any(
+        w in low for w in ("buy", "find", "search", "اشتري", "دور", "هات")
+    ):
+        return "تحديث الإعدادات" if is_ar else "Settings Update"
     greetings = {
         "hi",
         "hello",
@@ -62,7 +88,6 @@ def _smart_conversation_title(message: str) -> str:
         "مساء الخير",
     }
     if not low or low in greetings or len(low) <= 3:
-        is_ar = any("\u0600" <= ch <= "\u06FF" for ch in cleaned)
         return "محادثة تسوق جديدة" if is_ar else "New Shopping Chat"
     return cleaned[:60]
 

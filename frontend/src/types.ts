@@ -170,6 +170,7 @@ export interface ShoppingResult {
   intent_summary: string | null;
   clarification_question: string | null;
   error_message: string | null;
+  ui_actions?: Record<string, unknown> | null;
   applied_memories: AppliedMemory[];
   ignored_memories: AppliedMemory[];
   memory_proposals: MemoryProposal[];

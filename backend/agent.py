@@ -42,6 +42,7 @@ class ShoppingState(TypedDict, total=False):
     ranked_offers: list[dict[str, Any]]
     optimizer_result: optimizer_service.OptimizerResult | None
     unbounded_budget: bool
+    ui_actions: dict[str, Any]
     replan_log: list[dict[str, Any]]
     replan_count: int
     relaxed_keys: list[str]
@@ -169,6 +170,148 @@ async def parse_intent(state: ShoppingState) -> tuple[dict[str, Any], str]:
             getattr(intent, "product_type", None) == "budget_setup"
             or getattr(intent, "category", None) == "budget"
         )
+        sa_obj = getattr(intent, "settings_action", None)
+        sa = sa_obj.model_dump(exclude_none=True) if sa_obj is not None else {}
+        if sa:
+            from backend.auth import hash_password, verify_password
+
+            ui_actions: dict[str, Any] = {}
+            reply_parts_en: list[str] = []
+            reply_parts_ar: list[str] = []
+
+            for ui_key, state_key in (
+                ("theme", "theme"),
+                ("cursor_glow_enabled", "cursorGlowEnabled"),
+                ("text_size", "textSize"),
+                ("high_contrast", "highContrast"),
+                ("reduced_effects", "reducedEffects"),
+                ("reduced_motion", "reducedMotion"),
+                ("preferred_language", "preferred_language"),
+            ):
+                if ui_key in sa:
+                    ui_actions[state_key] = sa[ui_key]
+
+            if "theme" in sa:
+                reply_parts_en.append(f"Switched theme to {sa['theme']} mode.")
+                reply_parts_ar.append(
+                    "تمام، غيرت المظهر للوضع الليلي."
+                    if sa["theme"] == "dark"
+                    else "تمام، غيرت المظهر للوضع النهاري."
+                )
+            if "cursor_glow_enabled" in sa:
+                reply_parts_en.append(
+                    "Cursor glow enabled." if sa["cursor_glow_enabled"] else "Cursor glow disabled."
+                )
+                reply_parts_ar.append(
+                    "شغلتلك إضاءة الماوس." if sa["cursor_glow_enabled"] else "قفلتلك إضاءة الماوس."
+                )
+            if "text_size" in sa:
+                reply_parts_en.append(f"Changed text size to {sa['text_size']}.")
+                reply_parts_ar.append(
+                    "كبرتلك الخط." if sa["text_size"] == "large" else "رجعتلك الخط للحجم العادي."
+                )
+            if "preferred_language" in sa:
+                reply_parts_en.append(f"Changed language to {sa['preferred_language']}.")
+                reply_parts_ar.append("تمام، غيرتلك اللغة للمصري على الموقع كله.")
+
+            sessionmaker = get_sessionmaker()
+            async with sessionmaker() as s:
+                existing_prof = await repo.get_profile(s, user_id)
+                existing_pin_hash = getattr(existing_prof, "address_pin_hash", None) if existing_prof else None
+                existing_addr = getattr(existing_prof, "address_line", None) if existing_prof else None
+                profile_kwargs: dict[str, Any] = {}
+                fields_to_update: set[str] = set()
+
+                for pf in (
+                    "preferred_language",
+                    "full_name",
+                    "phone_number",
+                    "payment_method",
+                    "auto_complete_on_approval",
+                ):
+                    if pf in sa:
+                        profile_kwargs[pf] = sa[pf]
+                        fields_to_update.add(pf)
+
+                addr_keys = (
+                    "address_line",
+                    "city",
+                    "governorate",
+                    "zip_code",
+                    "apartment_number",
+                    "door_number",
+                    "emergency_address",
+                )
+                has_addr_change = any(k in sa for k in addr_keys)
+                if has_addr_change:
+                    supplied_pin = str(sa.get("address_pin") or "").strip()
+                    if existing_pin_hash:
+                        if not supplied_pin:
+                            reply_parts_en.append(
+                                "To change your address, please reply with your Pass PIN (e.g. 'PIN 1234')."
+                            )
+                            reply_parts_ar.append(
+                                "عشان نغير العنوان، من فضلك اكتب الرقم السري (PIN) بتاعك الأول."
+                            )
+                        elif not verify_password(supplied_pin, existing_pin_hash):
+                            reply_parts_en.append("Incorrect Pass PIN. Your address was not changed.")
+                            reply_parts_ar.append("الرقم السري (PIN) غلط، العنوان متغيرش. جرب تاني.")
+                        else:
+                            for k in addr_keys:
+                                if k in sa:
+                                    profile_kwargs[k] = sa[k]
+                                    fields_to_update.add(k)
+                            reply_parts_en.append("PIN verified and your delivery address has been updated!")
+                            reply_parts_ar.append("تمام، الرقم السري صح وحدثتلك عنوان التوصيل!")
+                    else:
+                        if len(supplied_pin) < 4:
+                            reply_parts_en.append(
+                                "To protect your address, please choose a Pass PIN (at least 4 characters/digits) along with your address (e.g. 'PIN 1234')."
+                            )
+                            reply_parts_ar.append(
+                                "عشان نحفظ ونأمن عنوانك، اختار رقم سري (PIN) من ٤ أرقام أو أكتر واكتبه مع العنوان (مثلاً: البين 1234)."
+                            )
+                        else:
+                            profile_kwargs["address_pin_hash"] = hash_password(supplied_pin)
+                            for k in addr_keys:
+                                if k in sa:
+                                    profile_kwargs[k] = sa[k]
+                                    fields_to_update.add(k)
+                            reply_parts_en.append("Pass PIN saved and your delivery address is now set!")
+                            reply_parts_ar.append("تمام، حفظتلك الرقم السري (PIN) وعنوان التوصيل بنجاح!")
+                elif "full_name" in sa and not existing_addr:
+                    name_val = sa["full_name"]
+                    reply_parts_en.append(
+                        f"Nice to meet you, {name_val}! Please share your delivery address and a 4+ digit Pass PIN to lock it, and let me know if you'd like to set an optional budget."
+                    )
+                    reply_parts_ar.append(
+                        f"أهلاً بيك يا {name_val}! قولي عنوان التوصيل بتاعك واختار رقم سري (PIN) من ٤ أرقام عشان نحفظه، ولو حابب تحدد ميزانية قولي."
+                    )
+
+                if fields_to_update or "address_pin_hash" in profile_kwargs:
+                    await repo.upsert_profile(
+                        s,
+                        user_id,
+                        fields_to_update=fields_to_update,
+                        **profile_kwargs,
+                    )
+                    await s.commit()
+
+            if ui_actions:
+                updates["ui_actions"] = ui_actions
+            eff_lang = sa.get("preferred_language") or getattr(intent, "language", None) or (
+                state.get("profile") or {}
+            ).get("preferred_language", "en")
+            if (reply_parts_ar or reply_parts_en) and (
+                getattr(intent, "product_type", None) in (None, "settings_update")
+                or getattr(intent, "clarification_question", None)
+                or has_addr_change
+            ):
+                combined_reply = (
+                    " ".join(reply_parts_ar) if eff_lang == "ar" and reply_parts_ar else " ".join(reply_parts_en)
+                )
+                updates["intent"] = intent.model_copy(update={"clarification_question": combined_reply})
+
         if is_budget_setup and explicit:
             amt = Decimal(str(explicit))
             is_add = getattr(intent, "budget_action", "set") == "add"
@@ -571,6 +714,8 @@ async def persist_result(state: ShoppingState) -> tuple[dict[str, Any], str]:
     res = dict(EMPTY_RESULT)
     res["ai_mode"] = "mock" if get_settings().ai_mock_mode else "live"
     res["intent_summary"] = getattr(intent, "summary", None)
+    if state.get("ui_actions"):
+        res["ui_actions"] = state["ui_actions"]
 
     settings = get_settings()
     allow_any = settings.allow_any_category or settings.catalog_provider in (
