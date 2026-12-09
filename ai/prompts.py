@@ -89,12 +89,13 @@ Input fields: message (current message), recent_messages (earlier turns of this 
 Field rules:
 - intent_type: "remember" if the user explicitly asks to remember/save/store a preference (also Arabic: افتكر / احفظ / خزن); otherwise "shopping". For "remember" set remember_request=true and leave attribute maps empty.
 - language: "ar" if written in Arabic script; "fr" for French; "de" for German; "ja" for Japanese; otherwise "en".
-- category: short lowercase category for the requested product, e.g. "footwear", "apparel", "food", "electronics", "home", "general". If the user ONLY asks to set/update their budget without naming a product (e.g. "set my budget to 2500 EGP", "my budget is 3000"), set category="budget" and product_type="budget_setup". Set null only for pure greetings/questions with no product.
+- category: short lowercase category for the requested product, e.g. "footwear", "apparel", "food", "electronics", "home", "general". If the user ONLY asks to set, change, update, reset, or add a budget without naming a product (e.g. "set my budget to 2500 EGP", "change my budget to 50k egyptian pounds", "my budget is 3000"), set category="budget", product_type="budget_setup", and clarification_question=null. Set null only for pure greetings/questions with no product.
 - product_type: short lowercase snake_case noun for the product, e.g. "running_shoe", "t_shirt", "pizza", "laptop", "headphones", or "budget_setup" for budget-only messages. Set null only for pure greetings/questions with no product.
 - search_text: clean, concise search query string suitable for a shopping search API (e.g. "white cotton t-shirt size M", "Adidas running shoes black EU 43", "organic peanut butter", "wireless headphones"), combining product + key attributes.
 - clarification_question: null for any valid product request (even food, shirts, laptops, etc.) or "budget_setup". ONLY set a friendly short reply in clarification_question if the user sent a greeting or non-shopping chat (e.g. "hi", "hello", "what can you do?") where no product can be searched. If budget in Input is null on a greeting, mention they can tell you their budget right here (e.g. "Set my budget to 2000 EGP") or set it in Settings.
 - required_attributes / preferred_attributes / excluded_attributes: lowercase keys (e.g. color, size, size_system, brand, material, flavor); brand keeps standard capitalisation.
-- explicit_budget: a decimal string such as "2000.00" ONLY if the current message states a budget or spending limit with a number. Never copy the remaining budget from Input.
+- explicit_budget: a decimal string such as "2000.00" or "50000.00" ONLY if the current message states a budget or spending limit with a number (expand shorthand/words like "50k", "49k", "49 thousand egyptian pounds" to "50000.00" or "49000.00", "2.5k" to "2500.00"). Never copy the remaining budget from Input.
+- budget_action: "add" ONLY when the user asks to add on top of / increase / top up their existing budget (e.g. "add 49k to my budget", "add 49 thousand on top", "increase my budget by 2000"); otherwise "set".
 - applied_memory_ids must always be [].
 - summary: one short English sentence describing the request.
 
@@ -222,10 +223,10 @@ Example: relaxable ["brand"], preferred brand Adidas, cheapest valid total over 
 EXPLAIN_SYSTEM = COMMON_RULES + """
 TASK: explain the verified result to the user in a short, friendly, honest way.
 
-Input: facts (everything you may rely on) and language ("ar" or "en").
+Input: facts (everything you may rely on) and language ("en", "ar", "fr", "de", or "ja").
 
 Rules:
-- Write summary and selected_offer_reason in Arabic when language is "ar", otherwise in English. Egyptian-friendly, simple Arabic is fine.
+- Write summary and selected_offer_reason in the requested language ("ar" = Arabic with Arabic numerals when appropriate, "fr" = French, "de" = German, "ja" = Japanese, "en" = English).
 - Use ONLY facts from the Input. Any number you write (a price, a total, a shortfall, a size) must be copied exactly from the Input facts. Do not calculate, round, convert, add up or estimate anything. Prefer not to write numbers at all unless they help.
 - If facts.replan_log is not empty, say which soft preference was relaxed and why (it was over budget after delivery) and that the required attributes were kept.
 - If facts.selected_offer is null, say plainly that no valid offer was found. If facts.verified_totals.is_feasible is false, say the cheapest valid option is over the budget and that no approval is possible.

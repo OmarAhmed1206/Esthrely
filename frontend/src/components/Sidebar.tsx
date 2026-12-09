@@ -44,9 +44,13 @@ function saveIdList(key: string, ids: string[]): void {
   }
 }
 
+import { getUiText, type PreferredLanguage } from "../i18n";
+
 interface SidebarProps {
   user: User | null;
   budget: Budget | null;
+  cartCount?: number;
+  language?: PreferredLanguage;
   conversations: Conversation[];
   activeConversationId?: string;
   memories: ActiveMemory[];
@@ -63,6 +67,8 @@ interface SidebarProps {
 export default function Sidebar({
   user,
   budget,
+  cartCount = 0,
+  language = "en",
   conversations,
   activeConversationId,
   memories,
@@ -478,10 +484,33 @@ export default function Sidebar({
               onClick={onCloseMobile}
               className="sidebar-budget-pill tabular"
             >
-              <span>Remaining budget</span>
-              <strong>{formatMoney(budget.remaining_amount)}</strong>
+              <span>{getUiText(language).remainingBudget}</span>
+              <strong>{formatMoney(budget.remaining_amount, language)}</strong>
             </NavLink>
           )}
+
+          <NavLink
+            to="/cart"
+            onClick={onCloseMobile}
+            className={({ isActive }) =>
+              `sidebar-footer-link${isActive ? " is-active" : ""}`
+            }
+            title="Cart"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="9" cy="21" r="1" />
+              <circle cx="20" cy="21" r="1" />
+              <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
+            </svg>
+            {!collapsed && (
+              <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <span>Cart</span>
+                {cartCount > 0 && (
+                  <span className="sidebar-count tabular">{cartCount}</span>
+                )}
+              </span>
+            )}
+          </NavLink>
 
           <NavLink
             to="/orders"

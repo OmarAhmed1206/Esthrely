@@ -18,12 +18,16 @@ import {
 import {
   clearToken,
   getBudget,
+  getCart,
   getMe,
+  getProfile,
   getToken,
   listConversations,
   listMemories,
 } from "./api";
+import type { PreferredLanguage } from "./i18n";
 import Sidebar from "./components/Sidebar";
+import CartPage from "./pages/CartPage";
 import LoginPage from "./pages/LoginPage";
 import OrdersPage from "./pages/OrdersPage";
 import SettingsPage, {
@@ -184,7 +188,7 @@ function WorkspaceShell({
   view,
   forceDraft = false,
 }: {
-  view: "shopping" | "settings" | "orders";
+  view: "shopping" | "settings" | "orders" | "cart";
   forceDraft?: boolean;
 }) {
   const navigate = useNavigate();
@@ -192,6 +196,8 @@ function WorkspaceShell({
 
   const [user, setUser] = useState<User | null>(null);
   const [budget, setBudget] = useState<Budget | null>(null);
+  const [cartCount, setCartCount] = useState<number>(0);
+  const [language, setLanguage] = useState<PreferredLanguage>("en");
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [memories, setMemories] = useState<ActiveMemory[]>([]);
   const [memoriesLoading, setMemoriesLoading] = useState(true);
@@ -221,17 +227,35 @@ function WorkspaceShell({
     setBudget(b);
   }, []);
 
+  const refreshCart = useCallback(async () => {
+    try {
+      const c = await getCart();
+      setCartCount(c.total_items);
+    } catch {
+      // Ignore cart load failures
+    }
+  }, []);
+
   useEffect(() => {
     if (!getToken()) return;
     let active = true;
 
-    Promise.all([getMe(), getBudget(), listConversations(), listMemories()])
-      .then(([u, b, convs, mems]) => {
+    Promise.all([
+      getMe(),
+      getBudget(),
+      getProfile().catch(() => ({ preferred_language: "en" as const })),
+      listConversations(),
+      listMemories(),
+      getCart().catch(() => null),
+    ])
+      .then(([u, b, p, convs, mems, cartData]) => {
         if (!active) return;
         setUser(u);
         setBudget(b);
+        setLanguage(p?.preferred_language ?? "en");
         setConversations(convs);
         setMemories(mems);
+        if (cartData) setCartCount(cartData.total_items);
       })
       .catch(() => {
         // 401 handled globally by shopwise:unauthorized
@@ -280,6 +304,8 @@ function WorkspaceShell({
       <Sidebar
         user={user}
         budget={budget}
+        cartCount={cartCount}
+        language={language}
         conversations={conversations}
         activeConversationId={activeConversationId}
         memories={memories}
@@ -299,9 +325,12 @@ function WorkspaceShell({
             conversationId={activeConversationId}
             conversations={conversations}
             budget={budget}
+            cartCount={cartCount}
+            language={language}
             onRefreshConversations={refreshConversations}
             onRefreshMemories={refreshMemories}
             onRefreshBudget={refreshBudget}
+            onRefreshCart={refreshCart}
             onOpenMobileSidebar={() => setMobileOpen(true)}
           />
         )}
@@ -323,7 +352,10 @@ function WorkspaceShell({
               </button>
               <span className="topbar-title">Settings</span>
             </div>
-            <SettingsPage onBudgetChanged={(b) => setBudget(b)} />
+            <SettingsPage
+              onBudgetChanged={(b) => setBudget(b)}
+              onLanguageChanged={(lang) => setLanguage(lang)}
+            />
           </div>
         )}
 
@@ -344,7 +376,28 @@ function WorkspaceShell({
               </button>
               <span className="topbar-title">Orders</span>
             </div>
-            <OrdersPage />
+            <OrdersPage language={language} />
+          </div>
+        )}
+
+        {view === "cart" && (
+          <div className="workspace-scroll-page">
+            <div className="workspace-topbar">
+              <button
+                type="button"
+                className="mobile-menu-btn"
+                aria-label="Open menu"
+                onClick={() => setMobileOpen(true)}
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                  <line x1="3" y1="6" x2="21" y2="6" />
+                  <line x1="3" y1="12" x2="21" y2="12" />
+                  <line x1="3" y1="18" x2="21" y2="18" />
+                </svg>
+              </button>
+              <span className="topbar-title">Cart</span>
+            </div>
+            <CartPage language={language} onCartChanged={setCartCount} />
           </div>
         )}
       </main>
@@ -383,6 +436,7 @@ export function AppRoutes() {
         />
         <Route path="/settings" element={<WorkspaceShell view="settings" />} />
         <Route path="/orders" element={<WorkspaceShell view="orders" />} />
+        <Route path="/cart" element={<WorkspaceShell view="cart" />} />
         <Route path="/memory" element={<Navigate to="/" replace />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

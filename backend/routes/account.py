@@ -6,7 +6,14 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.auth import get_current_user, get_db
-from backend.schemas import BudgetRead, BudgetWrite, ProfileIO, UserOut
+from backend.schemas import (
+    AddressPinRequest,
+    AddressPinResponse,
+    BudgetRead,
+    BudgetWrite,
+    ProfileIO,
+    UserOut,
+)
 from backend.services import account as account_service
 from database.models import User
 
@@ -32,8 +39,17 @@ async def put_profile(
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ) -> ProfileIO:
-    return await account_service.update_user_profile(
-        session, current_user.id, body.preferred_language
+    return await account_service.update_user_profile(session, current_user.id, body)
+
+
+@router.post("/profile/address-pin", response_model=AddressPinResponse)
+async def address_pin_action(
+    body: AddressPinRequest,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> AddressPinResponse:
+    return await account_service.setup_or_verify_address_pin(
+        session, current_user.id, body.address_pin, body.confirm_pin
     )
 
 

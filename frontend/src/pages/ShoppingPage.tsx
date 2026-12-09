@@ -26,6 +26,7 @@ import BasketSummary from "../components/BasketSummary";
 import BrandIcon from "../components/BrandIcon";
 import MemoryCard from "../components/MemoryCard";
 import OfferCard from "../components/OfferCard";
+import { getUiText, type PreferredLanguage } from "../i18n";
 import type {
   ApproveResult,
   Budget,
@@ -75,13 +76,49 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   return win.SpeechRecognition ?? win.webkitSpeechRecognition ?? null;
 }
 
+const CHAT_SCROLL_STORAGE_KEY = "shopwise_chat_scroll";
+const chatScrollPositions = new Map<string, number>();
+
+function getSavedChatScroll(key: string): number | null {
+  const inMem = chatScrollPositions.get(key);
+  if (typeof inMem === "number") return inMem;
+  try {
+    const raw = sessionStorage.getItem(CHAT_SCROLL_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Record<string, number>;
+      if (typeof parsed[key] === "number") {
+        chatScrollPositions.set(key, parsed[key]);
+        return parsed[key];
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return null;
+}
+
+function saveChatScroll(key: string, scrollY: number): void {
+  chatScrollPositions.set(key, scrollY);
+  try {
+    const raw = sessionStorage.getItem(CHAT_SCROLL_STORAGE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+    parsed[key] = scrollY;
+    sessionStorage.setItem(CHAT_SCROLL_STORAGE_KEY, JSON.stringify(parsed));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 interface ShoppingPageProps {
   conversationId?: string;
   conversations: Conversation[];
   budget: Budget | null;
+  cartCount?: number;
+  language?: PreferredLanguage;
   onRefreshConversations: () => Promise<Conversation[]>;
   onRefreshMemories: () => Promise<void>;
   onRefreshBudget: () => Promise<void>;
+  onRefreshCart?: () => Promise<void>;
   onOpenMobileSidebar: () => void;
 }
 
@@ -89,11 +126,15 @@ export default function ShoppingPage({
   conversationId,
   conversations,
   budget,
+  cartCount = 0,
+  language = "en",
   onRefreshConversations,
   onRefreshMemories,
   onRefreshBudget,
+  onRefreshCart,
   onOpenMobileSidebar,
 }: ShoppingPageProps) {
+  const t = getUiText(language);
   const navigate = useNavigate();
 
   const [messages, setMessages] = useState<Message[]>([]);
@@ -130,6 +171,41 @@ export default function ShoppingPage({
   const maxSeqRef = useRef<number>(0);
   const skipConvLoadRef = useRef<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const isRestoringScrollRef = useRef(false);
+  const restoredForKeyRef = useRef<string | null>(null);
+  const scrollKey = conversationId ?? "__draft__";
+
+  useEffect(() => {
+    restoredForKeyRef.current = null;
+  }, [scrollKey]);
+
+  useEffect(() => {
+    if (loading || restoredForKeyRef.current === scrollKey) return;
+    if (messages.length === 0 && results.length === 0) return;
+    restoredForKeyRef.current = scrollKey;
+    const savedY = getSavedChatScroll(scrollKey);
+    if (savedY !== null && savedY > 0) {
+      isRestoringScrollRef.current = true;
+      const rafId = window.requestAnimationFrame(() => {
+        window.scrollTo(0, savedY);
+        window.setTimeout(() => {
+          isRestoringScrollRef.current = false;
+        }, 80);
+      });
+      return () => window.cancelAnimationFrame(rafId);
+    }
+  }, [loading, scrollKey, messages.length, results.length]);
+
+  useEffect(() => {
+    const onScroll = () => {
+      if (loading || isRestoringScrollRef.current) return;
+      saveChatScroll(scrollKey, window.scrollY);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+    };
+  }, [scrollKey, loading]);
 
   const activeConv = conversations.find((c) => c.id === conversationId);
 
@@ -519,6 +595,7 @@ export default function ShoppingPage({
         )
       );
       await onRefreshBudget();
+      await onRefreshCart?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Approval failed.");
     } finally {
@@ -583,9 +660,27 @@ export default function ShoppingPage({
         <div className="topbar-right">
           {budget && (
             <Link to="/settings" className="badge tabular">
-              Budget left: {formatMoney(budget.remaining_amount)}
+              {t.budgetLeft}: {formatMoney(budget.remaining_amount, language)}
             </Link>
           )}
+          <Link
+            to="/cart"
+            className="topbar-icon-link"
+            aria-label="Cart"
+            title="Cart"
+            style={{ position: "relative", gap: "5px", width: "auto", padding: "0 10px" }}
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="9" cy="21" r="1" />
+              <circle cx="20" cy="21" r="1" />
+              <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
+            </svg>
+            {cartCount > 0 && (
+              <span className="badge badge-demo tabular" style={{ padding: "1px 6px", fontSize: "0.72rem" }}>
+                {cartCount}
+              </span>
+            )}
+          </Link>
           <Link
             to="/settings"
             className="topbar-icon-link"
@@ -609,209 +704,320 @@ export default function ShoppingPage({
             </div>
           )}
 
-          {loading ? (
-            <p className="muted">Loading conversation...</p>
-          ) : messages.length === 0 ? (
-            <div className="chat-empty-state">
-              <div className="welcome-brand-badge">
-                <span className="brand-mark" aria-hidden="true">
-                  <BrandIcon size={20} />
-                </span>
-                <span>ShopWise AI</span>
-              </div>
-              <h2 className="welcome-heading">
-                What are you looking for today?
-              </h2>
-            </div>
-          ) : (
-            <section className="chat-thread" aria-label="Messages">
-              {messages.map((m) => (
+          {(() => {
+            const matchedByMsgId = new Map<string, ShoppingResult[]>();
+            const unmatchedResults: ShoppingResult[] = [];
+
+            if (messages.length === 0) {
+              unmatchedResults.push(...results);
+            } else {
+              // Build conversation turns: each turn starts at a user message and
+              // anchors results to its assistant reply (or the user message itself
+              // if no assistant message was saved, e.g. on failed requests).
+              const turns: Array<{
+                userIdx: number;
+                anchorIdx: number;
+                userTime: number;
+              }> = [];
+              for (let i = 0; i < messages.length; i++) {
+                if (messages[i].role === "user") {
+                  let anchorIdx = i;
+                  for (let j = i + 1; j < messages.length; j++) {
+                    if (messages[j].role === "user") break;
+                    if (messages[j].role === "assistant") anchorIdx = j;
+                  }
+                  turns.push({
+                    userIdx: i,
+                    anchorIdx,
+                    userTime: new Date(messages[i].created_at).getTime(),
+                  });
+                }
+              }
+
+              const claimedTurns = new Set<number>();
+              for (const res of results) {
+                const reqTime = new Date(res.created_at).getTime();
+                let chosenTurnIdx = -1;
+
+                // 1) Prefer exact assistant text match on an unclaimed turn
+                for (let tIdx = 0; tIdx < turns.length; tIdx++) {
+                  if (claimedTurns.has(tIdx)) continue;
+                  const anchorMsg = messages[turns[tIdx].anchorIdx];
+                  if (
+                    anchorMsg.role === "assistant" &&
+                    ((res.clarification_question &&
+                      anchorMsg.content === res.clarification_question) ||
+                      (res.explanation?.summary &&
+                        anchorMsg.content === res.explanation.summary))
+                  ) {
+                    chosenTurnIdx = tIdx;
+                    break;
+                  }
+                }
+
+                // 2) Otherwise match the closest unclaimed turn whose user message
+                // was created at or just before this request
+                if (chosenTurnIdx === -1) {
+                  for (let tIdx = turns.length - 1; tIdx >= 0; tIdx--) {
+                    if (claimedTurns.has(tIdx)) continue;
+                    if (turns[tIdx].userTime <= reqTime + 2000) {
+                      chosenTurnIdx = tIdx;
+                      break;
+                    }
+                  }
+                }
+
+                // 3) Fallback to the first unclaimed turn in chronological order
+                if (chosenTurnIdx === -1) {
+                  for (let tIdx = 0; tIdx < turns.length; tIdx++) {
+                    if (!claimedTurns.has(tIdx)) {
+                      chosenTurnIdx = tIdx;
+                      break;
+                    }
+                  }
+                }
+
+                if (chosenTurnIdx !== -1) {
+                  claimedTurns.add(chosenTurnIdx);
+                  const anchorId = messages[turns[chosenTurnIdx].anchorIdx].id;
+                  const arr = matchedByMsgId.get(anchorId) ?? [];
+                  arr.push(res);
+                  matchedByMsgId.set(anchorId, arr);
+                } else {
+                  unmatchedResults.push(res);
+                }
+              }
+            }
+
+            const renderResultBlock = (res: ShoppingResult) => {
+              const memoryProposals = res.memory_proposals ?? [];
+              const candidateOffers = res.candidate_offers ?? [];
+              const appliedMemories = res.applied_memories ?? [];
+              const ignoredMemories = res.ignored_memories ?? [];
+              const replanLog = res.replan_log ?? [];
+              const reqOrder = ordersByRequest[res.request_id];
+              const hasProblem =
+                res.status === "failed" || Boolean(res.error_message);
+              const isLatestResult =
+                res.request_id === latestResult?.request_id;
+              const clarificationOrError =
+                res.clarification_question ??
+                res.error_message ??
+                (res.status === "failed"
+                  ? "The request could not be completed. Click Retry to try again."
+                  : null);
+              const needsBudgetLink =
+                !budget &&
+                Boolean(clarificationOrError?.toLowerCase().includes("budget"));
+
+              return (
                 <div
-                  key={m.id}
-                  className={`message-row ${
-                    m.role === "user"
-                      ? "message-row-user"
-                      : "message-row-assistant"
-                  }`}
+                  key={res.request_id}
+                  className="form-stack"
+                  style={{ gap: "16px" }}
                 >
-                  <div
-                    className={`message-bubble ${
-                      m.role === "user" ? "message-user" : "message-assistant"
-                    }`}
-                  >
-                    {m.role === "assistant" && (
-                      <div className="ai-identity">
-                        <BrandIcon size={14} />
-                        <span>ShopWise AI</span>
-                      </div>
-                    )}
-                    <div>{m.content}</div>
-                  </div>
-                </div>
-              ))}
-            </section>
-          )}
-
-          {/* Floating Thinking Indicator (agent progress hidden in background) */}
-          {aiBusy && (
-            <div
-              className="thinking-indicator"
-              role="status"
-              aria-live="polite"
-              data-events-count={events.length}
-            >
-              <span className="thinking-dots" aria-hidden="true">
-                <span className="thinking-dot" />
-                <span className="thinking-dot" />
-                <span className="thinking-dot" />
-              </span>
-              <span className="thinking-label">Thinking...</span>
-            </div>
-          )}
-
-          {/* Results History (preserved across turns in this conversation) */}
-          {results.map((res) => {
-            const memoryProposals = res.memory_proposals ?? [];
-            const candidateOffers = res.candidate_offers ?? [];
-            const appliedMemories = res.applied_memories ?? [];
-            const ignoredMemories = res.ignored_memories ?? [];
-            const replanLog = res.replan_log ?? [];
-            const reqOrder = ordersByRequest[res.request_id];
-            const hasProblem =
-              res.status === "failed" || Boolean(res.error_message);
-            const clarificationOrError =
-              res.clarification_question ??
-              res.error_message ??
-              (res.status === "failed"
-                ? "The request could not be completed. Click Retry to try again."
-                : null);
-            const needsBudgetLink =
-              !budget &&
-              Boolean(clarificationOrError?.toLowerCase().includes("budget"));
-
-            return (
-              <div
-                key={res.request_id}
-                className="form-stack"
-                style={{ gap: "16px" }}
-              >
-                {memoryProposals.length > 0 && (
-                  <section className="form-stack">
-                    <div className="alert alert-warning" role="note">
-                      Nothing is remembered until you accept.
-                    </div>
-                    {memoryProposals.map((proposal) => (
-                      <MemoryCard
-                        key={proposal.id}
-                        kind="proposal"
-                        item={proposal}
-                        busy={actionBusy || proposal.status !== "pending"}
-                        onAccept={(pid) =>
-                          void handleAcceptProposal(res.request_id, pid)
-                        }
-                        onReject={(pid) =>
-                          void handleRejectProposal(res.request_id, pid)
-                        }
-                      />
-                    ))}
-                  </section>
-                )}
-
-                {clarificationOrError && (hasProblem || needsBudgetLink) && (
-                  <section className="card form-stack">
-                    <p style={{ margin: 0 }}>{clarificationOrError}</p>
-                    <div className="row-actions">
-                      {needsBudgetLink && (
-                        <Link to="/settings" className="btn btn-primary btn-pill">
-                          Set budget in Settings
-                        </Link>
-                      )}
-                      {hasProblem && lastUserMessage && (
-                        <button
-                          type="button"
-                          className="btn btn-secondary btn-pill"
-                          disabled={aiBusy}
-                          onClick={() => void sendMessage(lastUserMessage)}
-                        >
-                          Retry
-                        </button>
-                      )}
-                    </div>
-                  </section>
-                )}
-
-                {candidateOffers.length > 0 && (
-                  <div className="form-stack" style={{ gap: "16px" }}>
-                    {appliedMemories.length > 0 && (
-                      <div className="card" style={{ padding: "12px 16px" }}>
-                        <span className="muted">
-                          Used your saved preferences:{" "}
-                          <strong style={{ color: "var(--text)" }}>
-                            {appliedMemories.map((m) => m.label).join(" · ")}
-                          </strong>
-                        </span>
-                      </div>
-                    )}
-
-                    {ignoredMemories.length > 0 && (
-                      <div className="card" style={{ padding: "12px 16px" }}>
-                        <span className="muted">
-                          Not used for this request:{" "}
-                          {ignoredMemories.map((m) => m.label).join(" · ")}
-                        </span>
-                      </div>
-                    )}
-
-                    {replanLog.map((entry) => (
-                      <div
-                        key={entry.attempt}
-                        className="alert alert-warning"
-                        role="status"
-                      >
-                        <strong>
-                          Preferred {entry.relaxed_preferences.join(", ")} relaxed
-                        </strong>{" "}
-                        — {entry.reason} Required size and colour were kept.
-                      </div>
-                    ))}
-
+                  {memoryProposals.length > 0 && (
                     <section className="form-stack">
-                      <h2 className="section-title">
-                        Store Comparison ({candidateOffers.length} offers)
-                      </h2>
-                      <div className="offers-grid">
-                        {candidateOffers.map((offer) => (
-                          <OfferCard
-                            key={offer.offer_id}
-                            offer={offer}
-                            selected={
-                              res.selected_offer?.offer_id === offer.offer_id
-                            }
-                            selectBusy={actionBusy || Boolean(reqOrder)}
-                            onSelect={
-                              res.status === "awaiting_approval" ||
-                              res.status === "infeasible"
-                                ? (id) =>
-                                    void handleSelectOffer(res.request_id, id)
-                                : undefined
-                            }
-                          />
-                        ))}
+                      <div className="alert alert-warning" role="note">
+                        Nothing is remembered until you accept.
+                      </div>
+                      {memoryProposals.map((proposal) => (
+                        <MemoryCard
+                          key={proposal.id}
+                          kind="proposal"
+                          item={proposal}
+                          busy={actionBusy || proposal.status !== "pending"}
+                          onAccept={(pid) =>
+                            void handleAcceptProposal(res.request_id, pid)
+                          }
+                          onReject={(pid) =>
+                            void handleRejectProposal(res.request_id, pid)
+                          }
+                        />
+                      ))}
+                    </section>
+                  )}
+
+                  {clarificationOrError && (hasProblem || needsBudgetLink) && (
+                    <section className="card form-stack">
+                      <p style={{ margin: 0 }}>{clarificationOrError}</p>
+                      <div className="row-actions">
+                        {needsBudgetLink && (
+                          <Link
+                            to="/settings"
+                            className="btn btn-primary btn-pill"
+                          >
+                            Set budget in Settings
+                          </Link>
+                        )}
+                        {hasProblem && isLatestResult && lastUserMessage && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-pill"
+                            disabled={aiBusy}
+                            onClick={() => void sendMessage(lastUserMessage)}
+                          >
+                            Retry
+                          </button>
+                        )}
                       </div>
                     </section>
+                  )}
 
-                    <BasketSummary
-                      result={res}
-                      onApprove={() => void handleApprove(res.request_id)}
-                      onReject={() => void handleReject(res.request_id)}
-                      busy={actionBusy}
-                      order={reqOrder}
-                    />
+                  {candidateOffers.length > 0 && (
+                    <div
+                      className="form-stack"
+                      style={{ gap: "16px" }}
+                      dir={language === "ar" ? "rtl" : undefined}
+                    >
+                      {appliedMemories.length > 0 && (
+                        <div className="card" style={{ padding: "12px 16px" }}>
+                          <span className="muted">
+                            {t.usedPreferences}:{" "}
+                            <strong style={{ color: "var(--text)" }}>
+                              {appliedMemories.map((m) => m.label).join(" · ")}
+                            </strong>
+                          </span>
+                        </div>
+                      )}
+
+                      {ignoredMemories.length > 0 && (
+                        <div className="card" style={{ padding: "12px 16px" }}>
+                          <span className="muted">
+                            {t.notUsedForRequest}:{" "}
+                            {ignoredMemories.map((m) => m.label).join(" · ")}
+                          </span>
+                        </div>
+                      )}
+
+                      {replanLog.map((entry) => (
+                        <div
+                          key={entry.attempt}
+                          className="alert alert-warning"
+                          role="status"
+                        >
+                          <strong>
+                            Preferred {entry.relaxed_preferences.join(", ")}{" "}
+                            relaxed
+                          </strong>{" "}
+                          — {entry.reason} Required size and colour were kept.
+                        </div>
+                      ))}
+
+                      <section className="form-stack">
+                        <h2 className="section-title">
+                          {t.storeComparison} (
+                          {t.offersCount(candidateOffers.length)})
+                        </h2>
+                        <div className="offers-grid">
+                          {candidateOffers.map((offer) => (
+                            <OfferCard
+                              key={offer.offer_id}
+                              offer={offer}
+                              language={language}
+                              selected={
+                                res.selected_offer?.offer_id === offer.offer_id
+                              }
+                              selectBusy={actionBusy || Boolean(reqOrder)}
+                              onSelect={
+                                res.status === "awaiting_approval" ||
+                                res.status === "infeasible"
+                                  ? (id) =>
+                                      void handleSelectOffer(res.request_id, id)
+                                  : undefined
+                              }
+                            />
+                          ))}
+                        </div>
+                      </section>
+
+                      <BasketSummary
+                        result={res}
+                        language={language}
+                        onApprove={() => void handleApprove(res.request_id)}
+                        onReject={() => void handleReject(res.request_id)}
+                        busy={actionBusy}
+                        order={reqOrder}
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            };
+
+            return (
+              <>
+                {loading ? (
+                  <p className="muted">Loading conversation...</p>
+                ) : messages.length === 0 ? (
+                  <div className="chat-empty-state">
+                    <div className="welcome-brand-badge">
+                      <span className="brand-mark" aria-hidden="true">
+                        <BrandIcon size={20} />
+                      </span>
+                      <span>ShopWise AI</span>
+                    </div>
+                    <h2 className="welcome-heading">
+                      What are you looking for today?
+                    </h2>
+                  </div>
+                ) : (
+                  <section className="chat-thread" aria-label="Messages">
+                    {messages.map((m) => {
+                      const inlineResults = matchedByMsgId.get(m.id) ?? [];
+                      return (
+                        <div key={m.id} className="form-stack" style={{ gap: "12px" }}>
+                          <div
+                            className={`message-row ${
+                              m.role === "user"
+                                ? "message-row-user"
+                                : "message-row-assistant"
+                            }`}
+                          >
+                            <div
+                              className={`message-bubble ${
+                                m.role === "user"
+                                  ? "message-user"
+                                  : "message-assistant"
+                              }`}
+                            >
+                              {m.role === "assistant" && (
+                                <div className="ai-identity">
+                                  <BrandIcon size={14} />
+                                  <span>ShopWise AI</span>
+                                </div>
+                              )}
+                              <div>{m.content}</div>
+                            </div>
+                          </div>
+                          {inlineResults.map((res) => renderResultBlock(res))}
+                        </div>
+                      );
+                    })}
+                  </section>
+                )}
+
+                {/* Floating Thinking Indicator (agent progress hidden in background) */}
+                {aiBusy && (
+                  <div
+                    className="thinking-indicator"
+                    role="status"
+                    aria-live="polite"
+                    data-events-count={events.length}
+                  >
+                    <span className="thinking-dots" aria-hidden="true">
+                      <span className="thinking-dot" />
+                      <span className="thinking-dot" />
+                      <span className="thinking-dot" />
+                    </span>
+                    <span className="thinking-label">Thinking...</span>
                   </div>
                 )}
-              </div>
+
+                {unmatchedResults.map((res) => renderResultBlock(res))}
+              </>
             );
-          })}
+          })()}
         </div>
       </div>
 

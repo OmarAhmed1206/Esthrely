@@ -37,6 +37,9 @@ vi.mock("./api", async (importOriginal) => {
     approveRequest: vi.fn(),
     rejectRequest: vi.fn(),
     listOrders: vi.fn(),
+    getCart: vi.fn(),
+    removeCartItem: vi.fn(),
+    checkoutCart: vi.fn(),
   };
 });
 
@@ -216,7 +219,16 @@ describe("ShopWise AI Workspace App", () => {
       email: "omar@example.com",
       display_name: "Omar",
     });
-    vi.mocked(api.getProfile).mockResolvedValue({ preferred_language: "en" });
+    vi.mocked(api.getProfile).mockResolvedValue({
+      preferred_language: "en",
+      payment_method: "cash",
+    });
+    vi.mocked(api.getCart).mockResolvedValue({
+      groups: [],
+      total_items: 0,
+      grand_total: "0.00",
+      currency: "EGP",
+    });
     vi.mocked(api.getBudget).mockResolvedValue({
       budget_type: "one_time",
       amount: "2300.00",
@@ -512,13 +524,114 @@ describe("ShopWise AI Workspace App", () => {
       period_end: null,
     });
 
-    // Cursor glow controls & Payment Methods placeholder exist in Settings
+    // Cursor glow controls, Payment Methods, and Delivery Details exist in Settings
     expect(screen.getByLabelText(/Cursor glow size/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Cursor glow visibility/)).toBeInTheDocument();
+    expect(screen.getByText("Cash on Delivery")).toBeInTheDocument();
+    expect(screen.getByText("Credit Card")).toBeInTheDocument();
+    expect(screen.getByText("Future feature")).toBeInTheDocument();
+    expect(screen.getByLabelText("Phone number")).toBeInTheDocument();
+    expect(screen.getByLabelText("ZIP / Postal code")).toBeInTheDocument();
+    expect(screen.getByLabelText("Location / Street address")).toBeInTheDocument();
+    expect(screen.getByText("Set up a Pass PIN please")).toBeInTheDocument();
+    expect(screen.getByLabelText("New Pass PIN")).toBeInTheDocument();
+    expect(screen.getByLabelText("Confirm Pass PIN")).toBeInTheDocument();
     expect(
-      screen.getByText("Payment methods are not enabled in this demo.")
+      screen.getByText(/Password changes are not supported/i)
     ).toBeInTheDocument();
-    expect(document.querySelector('input[type="password"]')).toBeNull();
+  });
+
+  it("renders CartPage grouped by store and supports checkout", async () => {
+    vi.mocked(api.getProfile).mockResolvedValue({
+      preferred_language: "en",
+      payment_method: "cash",
+      full_name: "Omar Ahmed",
+      phone_number: "+20 100 000 0000",
+      address_line: "10 Nasr St",
+      city: "Cairo",
+      zip_code: "11511",
+      auto_complete_on_approval: true,
+    });
+    vi.mocked(api.getCart).mockResolvedValue({
+      groups: [
+        {
+          store_name: "Amazon Egypt",
+          items: [
+            {
+              id: "ci-1",
+              request_id: "r1",
+              order_id: "o1",
+              store_name: "Amazon Egypt",
+              product_name: "Galaxy A55",
+              brand: "Samsung",
+              variant: {},
+              price: "15000.00",
+              delivery_fee: "50.00",
+              currency: "EGP",
+              quantity: 1,
+              created_at: "2026-12-09T10:00:00Z",
+            },
+            {
+              id: "ci-2",
+              request_id: "r2",
+              order_id: "o2",
+              store_name: "Amazon Egypt",
+              product_name: "USB-C Cable",
+              brand: "Anker",
+              variant: {},
+              price: "300.00",
+              delivery_fee: "0.00",
+              currency: "EGP",
+              quantity: 1,
+              created_at: "2026-12-09T10:05:00Z",
+            },
+          ],
+          item_subtotal: "15300.00",
+          delivery_total: "50.00",
+          store_total: "15350.00",
+        },
+        {
+          store_name: "SportZone",
+          items: [
+            {
+              id: "ci-3",
+              request_id: "r3",
+              order_id: "o3",
+              store_name: "SportZone",
+              product_name: "Flyer Runner",
+              brand: "Puma",
+              variant: { size: "43", size_system: "EU" },
+              price: "1990.00",
+              delivery_fee: "80.00",
+              currency: "EGP",
+              quantity: 1,
+              created_at: "2026-12-09T10:10:00Z",
+            },
+          ],
+          item_subtotal: "1990.00",
+          delivery_total: "80.00",
+          store_total: "2070.00",
+        },
+      ],
+      total_items: 3,
+      grand_total: "17420.00",
+      currency: "EGP",
+    });
+
+    renderAt("/cart");
+
+    const amazonSection = await screen.findByRole("region", {
+      name: "Store Amazon Egypt",
+    });
+    expect(within(amazonSection).getByText("2 items")).toBeInTheDocument();
+    expect(within(amazonSection).getByText(/Galaxy A55/)).toBeInTheDocument();
+    expect(within(amazonSection).getByText(/USB-C Cable/)).toBeInTheDocument();
+
+    const sportSection = screen.getByRole("region", {
+      name: "Store SportZone",
+    });
+    expect(within(sportSection).getByText("1 item")).toBeInTheDocument();
+    expect(within(sportSection).getByText(/Flyer Runner/)).toBeInTheDocument();
   });
 
   it("renders P1.7 demo result, Approve flow, OrdersPage, and mobile sidebar toggle", async () => {

@@ -94,7 +94,31 @@ class AuthResponse(BaseModel):
 
 
 class ProfileIO(BaseModel):
-    preferred_language: Literal["en", "ar", "fr", "de", "ja"]
+    preferred_language: Literal["en", "ar", "fr", "de", "ja"] = "en"
+    payment_method: Literal["cash", "credit_card"] = "cash"
+    full_name: str | None = Field(default=None, max_length=120)
+    phone_number: str | None = Field(default=None, max_length=40)
+    address_line: str | None = Field(default=None, max_length=300)
+    city: str | None = Field(default=None, max_length=100)
+    governorate: str | None = Field(default=None, max_length=100)
+    zip_code: str | None = Field(default=None, max_length=30)
+    apartment_number: str | None = Field(default=None, max_length=40)
+    door_number: str | None = Field(default=None, max_length=40)
+    emergency_address: str | None = Field(default=None, max_length=300)
+    address_pin: str | None = Field(default=None, max_length=32, exclude=True)
+    has_address_pin: bool = False
+    delivery_notes: str | None = Field(default=None, max_length=500)
+    auto_complete_on_approval: bool = False
+
+
+class AddressPinRequest(BaseModel):
+    address_pin: str = Field(min_length=4, max_length=32)
+    confirm_pin: str | None = Field(default=None, max_length=32)
+
+
+class AddressPinResponse(BaseModel):
+    unlocked: bool
+    has_address_pin: bool
 
 
 class BudgetWrite(BaseModel):
@@ -338,3 +362,43 @@ class OrderOut(BaseModel):
     currency: str
     created_at: datetime
     items: list[OrderItemOut]
+
+
+class CartItemOut(BaseModel):
+    id: UUID
+    request_id: UUID | None = None
+    order_id: UUID | None = None
+    store_name: str
+    product_name: str
+    brand: str
+    variant: dict[str, Any]
+    product_url: str | None = None
+    price: Money
+    delivery_fee: Money
+    currency: str
+    quantity: int
+    created_at: datetime
+
+
+class CartStoreGroupOut(BaseModel):
+    store_name: str
+    items: list[CartItemOut]
+    item_subtotal: Money
+    delivery_total: Money
+    store_total: Money
+
+
+class CartOut(BaseModel):
+    groups: list[CartStoreGroupOut]
+    total_items: int
+    grand_total: Money
+    currency: str = "EGP"
+
+
+class CartCheckoutOut(BaseModel):
+    checked_out_count: int
+    payment_method: Literal["cash", "credit_card"]
+    grand_total: Money
+    currency: str = "EGP"
+    delivery_summary: str
+    groups: list[CartStoreGroupOut]

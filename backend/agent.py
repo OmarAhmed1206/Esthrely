@@ -164,25 +164,49 @@ async def parse_intent(state: ShoppingState) -> tuple[dict[str, Any], str]:
         budget = state.get("budget")
         explicit = getattr(intent, "explicit_budget", None)
 
-        if getattr(intent, "product_type", None) == "budget_setup" and explicit:
+        is_budget_setup = (
+            getattr(intent, "product_type", None) == "budget_setup"
+            or getattr(intent, "category", None) == "budget"
+        )
+        if is_budget_setup and explicit:
             amt = Decimal(str(explicit))
+            is_add = getattr(intent, "budget_action", "set") == "add"
+            if is_add and budget is not None:
+                target_amt = Decimal(str(budget["amount"])) + amt
+                reset_spent = False
+            else:
+                target_amt = amt
+                reset_spent = True
             sessionmaker = get_sessionmaker()
-            try:
-                async with sessionmaker() as s:
-                    saved = await repo.upsert_budget(s, user_id, "one_time", amt, "EGP", None, None)
-                    await s.commit()
-                spent = Decimal(saved.spent_amount)
-                rem = Decimal(saved.amount) - spent
-                updates["budget"] = {
-                    "budget_type": saved.budget_type,
-                    "amount": f"{Decimal(saved.amount):.2f}",
-                    "spent_amount": f"{spent:.2f}",
-                    "remaining_amount": f"{rem:.2f}",
-                    "currency": saved.currency,
-                }
-                reply = f"I have set your one-time budget to EGP {amt:,.2f}. What would you like to shop for?"
-            except repo.BudgetBelowSpent:
-                reply = f"Your new budget (EGP {amt:,.2f}) cannot be lower than what you have already spent."
+            async with sessionmaker() as s:
+                saved = await repo.upsert_budget(
+                    s,
+                    user_id,
+                    "one_time",
+                    target_amt,
+                    "EGP",
+                    None,
+                    None,
+                    reset_spent=reset_spent,
+                )
+                await s.commit()
+            spent = Decimal(saved.spent_amount)
+            rem = Decimal(saved.amount) - spent
+            updates["budget"] = {
+                "budget_type": saved.budget_type,
+                "amount": f"{Decimal(saved.amount):.2f}",
+                "spent_amount": f"{spent:.2f}",
+                "remaining_amount": f"{rem:.2f}",
+                "currency": saved.currency,
+            }
+            if is_add and budget is not None:
+                reply = (
+                    f"I have added EGP {amt:,.2f} to your budget. "
+                    f"Your new budget limit is EGP {target_amt:,.2f} (EGP {rem:,.2f} remaining). "
+                    "What would you like to shop for?"
+                )
+            else:
+                reply = f"I have set your one-time budget to EGP {target_amt:,.2f}. What would you like to shop for?"
             updates["intent"] = intent.model_copy(update={"clarification_question": reply})
         elif (
             getattr(intent, "intent_type", None) == "shopping"
@@ -471,6 +495,7 @@ async def explain_result(state: ShoppingState) -> tuple[dict[str, Any], str]:
             selected_dict,
             verified_totals,
             state.get("replan_log", []),
+            preferred_language=(state.get("profile") or {}).get("preferred_language"),
         )
         expl_dict = expl.model_dump()
     except AIServiceError:

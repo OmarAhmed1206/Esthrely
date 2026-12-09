@@ -268,11 +268,16 @@ _SIZE_RE = re.compile(
 )
 _BUDGET_RES = (
     re.compile(
-        r"(?:under|below|less\s+than|max(?:imum)?(?:\s+of)?|up\s+to|within|budget\s+(?:of|is)|أقل\s+من|اقل\s+من|تحت|لحد|حتى)"
-        r"\s*(?:egp|le|l\.e\.?|جنيه)?\s*([0-9][0-9,]*(?:\.[0-9]+)?)",
+        r"(?:\b(?:under|below|less\s+than|max(?:imum)?(?:\s+of)?|up\s+to|within|budget\s+(?:of|is|to|as|=|by)?|to|by|for|add|increase|top\s+up)|أقل\s+من|اقل\s+من|تحت|لحد|حتى|ميزانية)"
+        r"(?:\s+(?:on\s*top(?:\s+of(?:\s+my)?(?:\s+amount(?:\s+displayed)?)?)?|my\s+budget))?"
+        r"[\s,]*(?:egp|le|l\.e\.?|egyptian\s+pounds?|pounds?|جنيه)?\s*([0-9][0-9,]*(?:\.[0-9]+)?(?:\s*(?:k|m|thousands?|millions?|ألف|الف|الاف|آلاف|مليون)(?![a-zA-Z\u0621-\u064A]))?)",
         re.IGNORECASE,
     ),
-    re.compile(r"([0-9][0-9,]*(?:\.[0-9]+)?)\s*(?:egp|l\.e\.?|le\b|جنيه)", re.IGNORECASE),
+    re.compile(
+        r"([0-9][0-9,]*(?:\.[0-9]+)?(?:\s*(?:k|m|thousands?|millions?|ألف|الف|الاف|آلاف|مليون)(?![a-zA-Z\u0621-\u064A]))?)"
+        r"\s*(?:egp|l\.e\.?|le\b|egyptian\s+pounds?|pounds?|جنيه|(?:to|for|into)\s+(?:my\s+)?(?:budget|ميزانية))",
+        re.IGNORECASE,
+    ),
 )
 _BRAND_RE = re.compile(r"\b(adidas|puma|new\s+balance|nike)\b", re.IGNORECASE)
 _NEG_BEFORE_RE = re.compile(r"(?:\b(?:no|not|without|except|exclude|avoid)|مش\s+عايز|بدون)\s+$", re.IGNORECASE)
@@ -307,7 +312,14 @@ def _kind(text: str, match: re.Match[str], default: str = "required") -> str:
 
 
 _GREETING_RE = re.compile(r"^\s*(?:hi|hello|hey|help|what\s+can\s+you\s+do|good\s+(?:morning|evening))\b[?.! ]*$", re.IGNORECASE)
-_BUDGET_SETUP_RE = re.compile(r"^\s*(?:please\s+)?(?:set|make|update|change)?\s*(?:my\s+)?budget(?:\s+(?:to|as|is|=))?\s*(?:egp|le|l\.e\.|جنيه)?\s*[\d,]+(?:\.\d+)?\s*(?:egp|le|l\.e\.|جنيه)?\s*[.!]?$", re.IGNORECASE)
+_ADD_BUDGET_RE = re.compile(
+    r"\b(?:add|on\s*top|increase|top\s+up|plus)\b|أضف|اضف|زود|زيادة",
+    re.IGNORECASE,
+)
+_BUDGET_SETUP_RE = re.compile(
+    r"\b(?:budget|ميزانية)\b",
+    re.IGNORECASE,
+)
 
 
 def _mock_parse(payload: dict[str, Any]) -> dict[str, Any]:
@@ -360,7 +372,10 @@ def _mock_parse(payload: dict[str, Any]) -> dict[str, Any]:
     if not remember and not shoe and dynamic:
         if _GREETING_RE.match(message):
             clarification = "Hi! Tell me any product you want to shop for and your preferences. You can also tell me your budget (e.g. 'Set my budget to 2000 EGP') or set it in Settings."
-        elif budget and _BUDGET_SETUP_RE.match(message):
+        elif budget and _BUDGET_SETUP_RE.search(message) and not any(
+            kw in message.lower()
+            for kw in ("buy", "find", "search", "shop", "want", "need", "get me", "show me", "looking for")
+        ):
             category = "budget"
             product_type = "budget_setup"
             search_text = "budget setup"
@@ -380,6 +395,7 @@ def _mock_parse(payload: dict[str, Any]) -> dict[str, Any]:
         "preferred_attributes": preferred,
         "excluded_attributes": excluded,
         "explicit_budget": budget,
+        "budget_action": "add" if (budget and _ADD_BUDGET_RE.search(message)) else "set",
         "remember_request": remember,
         "applied_memory_ids": [],
         "clarification_question": clarification,

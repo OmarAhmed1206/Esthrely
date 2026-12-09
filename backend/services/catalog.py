@@ -20,6 +20,53 @@ from database import repositories as repo
 from database.repositories import OfferRow
 
 _NUM_RE = re.compile(r"([0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?)")
+_MIN_VALID_EGP_PRICE = Decimal("5.00")
+_CURRENCY_PRICE_RES = (
+    re.compile(
+        r"(?:egp|l\.e\.?|le\b|ج\.م\.?|جنيه)\s*([0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"([0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?)\s*(?:egp|l\.e\.?|le\b|ج\.م\.?|جنيه|egyptian\s+pounds?|pounds?)",
+        re.IGNORECASE,
+    ),
+)
+_NON_RETAIL_HOSTS = frozenset(
+    {
+        "wikipedia.org",
+        "en.wikipedia.org",
+        "ar.wikipedia.org",
+        "youtube.com",
+        "youtu.be",
+        "wikihow.com",
+        "reddit.com",
+        "quora.com",
+        "facebook.com",
+        "instagram.com",
+        "tiktok.com",
+        "pinterest.com",
+        "x.com",
+        "twitter.com",
+    }
+)
+
+
+def _is_retail_url(url: str) -> bool:
+    host = (urlparse(url).netloc or "").lower().removeprefix("www.")
+    if not host:
+        return False
+    return not any(host == bad or host.endswith(f".{bad}") for bad in _NON_RETAIL_HOSTS)
+
+
+def _parse_snippet_currency_price(text: str) -> Decimal | None:
+    for regex in _CURRENCY_PRICE_RES:
+        m = regex.search(text or "")
+        if not m:
+            continue
+        val = _parse_egp_decimal(m.group(1))
+        if val is not None and val >= _MIN_VALID_EGP_PRICE:
+            return val
+    return None
 
 
 def _parse_egp_decimal(raw: Any) -> Decimal | None:
@@ -271,10 +318,11 @@ async def _extract_web_offers_with_llm(
     prompt = json.dumps(
         {
             "task": (
-                "Extract up to 5 real purchasable product offers from these live web search results. "
-                "Prefer official brand websites or major retailers. "
+                "Extract up to 5 legitimate, real purchasable product offers from these live web search results. "
+                "ONLY include actual online store/retailer product pages (skip Wikipedia, blogs, recipes, social media, or news). "
                 "Each item MUST keep an exact 'url' from search_results (never invent URLs). "
-                "Provide price_egp as a positive number in EGP (convert USD/EUR if needed, or estimate realistic EGP retail price if snippet omits price). "
+                "Provide price_egp as a realistic Egyptian retail price in EGP (>= 5.00 EGP; convert USD/EUR if needed, or estimate realistic EGP retail price if snippet omits price). "
+                "NEVER confuse package size, weight, volume, or fat percentage (such as 1L, 1 kg, 1 pack, 2%) with the price. "
                 "Return JSON array of objects with keys: product_name, brand, store_name, price_egp, delivery_fee_egp, url."
             ),
             "query": query,
@@ -322,10 +370,10 @@ async def _search_web(intent: Any, brand: str | None) -> list[OfferRow]:
         if not isinstance(item, dict):
             continue
         url = str(item.get("url") or "").strip()
-        if url not in allowed_urls:
+        if url not in allowed_urls or not _is_retail_url(url):
             continue
         price = _parse_egp_decimal(item.get("price_egp"))
-        if price is None or price <= Decimal("0.00"):
+        if price is None or price < _MIN_VALID_EGP_PRICE:
             continue
         delivery_fee = _parse_egp_decimal(item.get("delivery_fee_egp")) or Decimal("0.00")
         host = urlparse(url).netloc.removeprefix("www.") or "Official Store"
@@ -361,10 +409,14 @@ async def _search_web(intent: Any, brand: str | None) -> list[OfferRow]:
         return rows
 
     # Deterministic fallback directly from search results if LLM extraction fails
-    for sr in search_results[:5]:
+    for sr in search_results[:8]:
         url = sr["url"]
+        if not _is_retail_url(url):
+            continue
         host = urlparse(url).netloc.removeprefix("www.") or "Online Store"
-        price = _parse_egp_decimal(sr["snippet"]) or Decimal("999.00")
+        price = _parse_snippet_currency_price(sr["snippet"])
+        if price is None:
+            continue
         oid = uuid5(NAMESPACE_URL, f"web:{url}")
         rows.append(
             OfferRow(

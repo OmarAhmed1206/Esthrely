@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from database.models import (
     Budget,
+    CartItem,
     Conversation,
     MemoryProposal,
     Message,
@@ -199,16 +200,87 @@ async def get_profile(session: AsyncSession, user_id: UUID) -> UserProfile | Non
 
 
 async def upsert_profile(
-    session: AsyncSession, user_id: UUID, preferred_language: str
+    session: AsyncSession,
+    user_id: UUID,
+    preferred_language: str | None = None,
+    *,
+    payment_method: str | None = None,
+    full_name: str | None = None,
+    phone_number: str | None = None,
+    address_line: str | None = None,
+    city: str | None = None,
+    governorate: str | None = None,
+    zip_code: str | None = None,
+    apartment_number: str | None = None,
+    door_number: str | None = None,
+    emergency_address: str | None = None,
+    address_pin_hash: str | None = None,
+    delivery_notes: str | None = None,
+    auto_complete_on_approval: bool | None = None,
+    fields_to_update: set[str] | None = None,
 ) -> UserProfile:
     profile = await get_profile(session, user_id)
     if profile is None:
         profile = UserProfile(
-            user_id=user_id, preferred_language=preferred_language
+            user_id=user_id,
+            preferred_language=preferred_language or "en",
+            payment_method=payment_method or "cash",
+            full_name=full_name,
+            phone_number=phone_number,
+            address_line=address_line,
+            city=city,
+            governorate=governorate,
+            zip_code=zip_code,
+            apartment_number=apartment_number,
+            door_number=door_number,
+            emergency_address=emergency_address,
+            address_pin_hash=address_pin_hash,
+            delivery_notes=delivery_notes,
+            auto_complete_on_approval=bool(auto_complete_on_approval),
         )
         session.add(profile)
     else:
-        profile.preferred_language = preferred_language
+        allowed = fields_to_update
+        if preferred_language is not None and (allowed is None or "preferred_language" in allowed):
+            profile.preferred_language = preferred_language
+        if payment_method is not None and (allowed is None or "payment_method" in allowed):
+            profile.payment_method = payment_method
+        if allowed is None or "full_name" in allowed:
+            if full_name is not None or (allowed is not None and "full_name" in allowed):
+                profile.full_name = full_name
+        if allowed is None or "phone_number" in allowed:
+            if phone_number is not None or (allowed is not None and "phone_number" in allowed):
+                profile.phone_number = phone_number
+        if allowed is None or "address_line" in allowed:
+            if address_line is not None or (allowed is not None and "address_line" in allowed):
+                profile.address_line = address_line
+        if allowed is None or "city" in allowed:
+            if city is not None or (allowed is not None and "city" in allowed):
+                profile.city = city
+        if allowed is None or "governorate" in allowed:
+            if governorate is not None or (allowed is not None and "governorate" in allowed):
+                profile.governorate = governorate
+        if allowed is None or "zip_code" in allowed:
+            if zip_code is not None or (allowed is not None and "zip_code" in allowed):
+                profile.zip_code = zip_code
+        if allowed is None or "apartment_number" in allowed:
+            if apartment_number is not None or (allowed is not None and "apartment_number" in allowed):
+                profile.apartment_number = apartment_number
+        if allowed is None or "door_number" in allowed:
+            if door_number is not None or (allowed is not None and "door_number" in allowed):
+                profile.door_number = door_number
+        if allowed is None or "emergency_address" in allowed:
+            if emergency_address is not None or (allowed is not None and "emergency_address" in allowed):
+                profile.emergency_address = emergency_address
+        if address_pin_hash is not None:
+            profile.address_pin_hash = address_pin_hash
+        if allowed is None or "delivery_notes" in allowed:
+            if delivery_notes is not None or (allowed is not None and "delivery_notes" in allowed):
+                profile.delivery_notes = delivery_notes
+        if auto_complete_on_approval is not None and (
+            allowed is None or "auto_complete_on_approval" in allowed
+        ):
+            profile.auto_complete_on_approval = auto_complete_on_approval
     await session.flush()
     return profile
 
@@ -228,6 +300,8 @@ async def upsert_budget(
     currency: str,
     period_start: date | None,
     period_end: date | None,
+    *,
+    reset_spent: bool = False,
 ) -> Budget:
     if budget_type != "one_time":
         raise ConflictError("Only one_time budgets are supported")
@@ -244,7 +318,10 @@ async def upsert_budget(
         .with_for_update()
     )
     budget = res.scalar_one_or_none()
-    if budget is None:
+    if budget is None or reset_spent:
+        if budget is not None:
+            budget.is_active = False
+            await session.flush()
         budget = Budget(
             user_id=user_id,
             budget_type=budget_type,
@@ -862,6 +939,23 @@ async def create_order_for_request(
             quantity=1,
         )
         session.add(item)
+        session.add(
+            CartItem(
+                user_id=user_id,
+                request_id=req.id,
+                order_id=order.id,
+                store_name=str(selected_candidate["store_name"]),
+                product_name=str(selected_candidate["product_name"]),
+                brand=str(selected_candidate.get("brand", "")),
+                variant=dict(selected_candidate.get("variant") or {}),
+                product_url=selected_candidate.get("product_url"),
+                price=item_price,
+                delivery_fee=delivery_fee,
+                currency=str(selected_candidate.get("currency", "EGP")),
+                quantity=1,
+                status="in_cart",
+            )
+        )
         req.status = "approved"
         req.approval_status = "approved"
         await session.flush()
@@ -908,6 +1002,23 @@ async def create_order_for_request(
         quantity=1,
     )
     session.add(item)
+    session.add(
+        CartItem(
+            user_id=user_id,
+            request_id=req.id,
+            order_id=order.id,
+            store_name=offer_row.store_name,
+            product_name=offer_row.product_name,
+            brand=offer_row.brand,
+            variant=offer_row.variant,
+            product_url=offer_row.product_url,
+            price=offer_row.price,
+            delivery_fee=offer_row.delivery_fee,
+            currency=offer_row.currency,
+            quantity=1,
+            status="in_cart",
+        )
+    )
     req.status = "approved"
     req.approval_status = "approved"
     await session.flush()
@@ -925,3 +1036,45 @@ async def list_orders(
         .limit(limit)
     )
     return list((await session.execute(stmt)).scalars().all())
+
+
+async def list_cart_items(
+    session: AsyncSession, user_id: UUID, status: str = "in_cart"
+) -> list[CartItem]:
+    stmt = (
+        select(CartItem)
+        .where(CartItem.user_id == user_id, CartItem.status == status)
+        .order_by(CartItem.store_name.asc(), CartItem.created_at.asc())
+    )
+    return list((await session.execute(stmt)).scalars().all())
+
+
+async def delete_cart_item(
+    session: AsyncSession, user_id: UUID, item_id: UUID
+) -> bool:
+    stmt = select(CartItem).where(
+        CartItem.id == item_id,
+        CartItem.user_id == user_id,
+        CartItem.status == "in_cart",
+    )
+    item = (await session.execute(stmt)).scalar_one_or_none()
+    if item is None:
+        raise NotFoundError("Cart item not found")
+    await session.delete(item)
+    await session.flush()
+    return True
+
+
+async def checkout_cart_items(
+    session: AsyncSession, user_id: UUID
+) -> list[CartItem]:
+    items = await list_cart_items(session, user_id, status="in_cart")
+    if not items:
+        return []
+    await session.execute(
+        update(CartItem)
+        .where(CartItem.user_id == user_id, CartItem.status == "in_cart")
+        .values(status="checked_out")
+    )
+    await session.flush()
+    return items

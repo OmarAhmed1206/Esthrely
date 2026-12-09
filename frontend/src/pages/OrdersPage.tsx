@@ -5,12 +5,21 @@ import {
   isExternalHttpUrl,
   listOrders,
 } from "../api";
+import { formatLocalizedNumber, type PreferredLanguage } from "../i18n";
 import type { Order } from "../types";
 
-export default function OrdersPage() {
+export default function OrdersPage({
+  language = "en",
+}: {
+  language?: PreferredLanguage;
+}) {
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -97,9 +106,9 @@ export default function OrdersPage() {
                       </strong>{" "}
                       <span className="muted">from {item.store_name}</span>
                       <div className="muted" style={{ fontSize: "0.85rem" }}>
-                        Qty {item.quantity}
+                        Qty {formatLocalizedNumber(item.quantity, language)}
                         {variantParts.length > 0
-                          ? ` · ${variantParts.join(" · ")}`
+                          ? ` · ${variantParts.map((p) => formatLocalizedNumber(p, language)).join(" · ")}`
                           : ""}
                       </div>
                       {liveUrl && (
@@ -115,7 +124,9 @@ export default function OrdersPage() {
                         </div>
                       )}
                     </div>
-                    <strong className="tabular">{formatMoney(item.price)}</strong>
+                    <strong className="tabular">
+                      {formatMoney(item.price, language)}
+                    </strong>
                   </li>
                 );
               })}
@@ -124,16 +135,16 @@ export default function OrdersPage() {
             <div className="grid-3 tabular">
               <div className="metric-tile">
                 <div className="muted">Subtotal</div>
-                <strong>{formatMoney(order.item_subtotal)}</strong>
+                <strong>{formatMoney(order.item_subtotal, language)}</strong>
               </div>
               <div className="metric-tile">
                 <div className="muted">Delivery</div>
-                <strong>{formatMoney(order.delivery_total)}</strong>
+                <strong>{formatMoney(order.delivery_total, language)}</strong>
               </div>
               <div className="metric-tile">
                 <div className="muted">Total</div>
                 <strong style={{ color: "var(--accent)" }}>
-                  {formatMoney(order.total)}
+                  {formatMoney(order.total, language)}
                 </strong>
               </div>
             </div>

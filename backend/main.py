@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from backend.config import get_settings
-from backend.routes import account, auth, memory, orders, shopping
+from backend.routes import account, auth, cart, memory, orders, shopping
 from database.connection import dispose_engine, get_sessionmaker
 from database.repositories import ConflictError, NotFoundError, mark_stale_requests_failed
 
@@ -72,6 +72,7 @@ def create_app() -> FastAPI:
     app.include_router(memory.router, prefix="/api/v1")
     app.include_router(shopping.router, prefix="/api/v1")
     app.include_router(orders.router, prefix="/api/v1")
+    app.include_router(cart.router, prefix="/api/v1")
     return app
 
 

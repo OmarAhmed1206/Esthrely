@@ -4,6 +4,8 @@ import type {
   AuthResponse,
   Budget,
   BudgetInput,
+  Cart,
+  CartCheckoutResult,
   ConstraintType,
   Conversation,
   MemoryProposal,
@@ -157,12 +159,31 @@ export async function getProfile(): Promise<Profile> {
 }
 
 export async function putProfile(
-  preferred_language: Profile["preferred_language"]
+  payload: Profile["preferred_language"] | Partial<Profile>
 ): Promise<Profile> {
+  const body =
+    typeof payload === "string" ? { preferred_language: payload } : payload;
   return request<Profile>("/profile", {
     method: "PUT",
-    body: JSON.stringify({ preferred_language }),
+    body: JSON.stringify(body),
   });
+}
+
+export async function submitAddressPin(
+  address_pin: string,
+  confirm_pin?: string
+): Promise<{ unlocked: boolean; has_address_pin: boolean }> {
+  return request<{ unlocked: boolean; has_address_pin: boolean }>(
+    "/profile/address-pin",
+    {
+      method: "POST",
+      body: JSON.stringify(
+        confirm_pin !== undefined
+          ? { address_pin, confirm_pin }
+          : { address_pin }
+      ),
+    }
+  );
 }
 
 export async function getBudget(): Promise<Budget | null> {
@@ -519,7 +540,28 @@ export async function listOrders(): Promise<Order[]> {
   return res.items;
 }
 
-export function formatMoney(value: string | null | undefined): string {
+export async function getCart(): Promise<Cart> {
+  return request<Cart>("/cart");
+}
+
+export async function removeCartItem(itemId: string): Promise<Cart> {
+  return request<Cart>(`/cart/items/${itemId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function checkoutCart(): Promise<CartCheckoutResult> {
+  return request<CartCheckoutResult>("/cart/checkout", {
+    method: "POST",
+  });
+}
+
+import { toArabicDigits, type PreferredLanguage } from "./i18n";
+
+export function formatMoney(
+  value: string | null | undefined,
+  language: PreferredLanguage = "en"
+): string {
   if (!value) return "—";
   const trimmed = value.trim();
   if (!trimmed) return "—";
@@ -529,6 +571,11 @@ export function formatMoney(value: string | null | undefined): string {
   const intPart = dotIndex === -1 ? unsigned : unsigned.slice(0, dotIndex);
   const decPart = dotIndex === -1 ? "" : unsigned.slice(dotIndex);
   const grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  if (language === "ar") {
+    const arInt = toArabicDigits(grouped).replace(/,/g, "٬");
+    const arDec = decPart ? toArabicDigits(decPart).replace(".", "٫") : "";
+    return `${negative ? "-" : ""}${arInt}${arDec} ج.م.`;
+  }
   return `EGP ${negative ? "-" : ""}${grouped}${decPart}`;
 }
 

@@ -240,6 +240,12 @@ def _final_language(message: str, model_language: str) -> str:
     return detected
 
 
+_ADD_BUDGET_WORD_RE = re.compile(
+    r"\b(?:add|on\s*top|increase|top\s+up|plus)\b|أضف|اضف|زود|زيادة",
+    re.IGNORECASE,
+)
+
+
 def _finalise_intent(raw: ShoppingIntent, message: str) -> ShoppingIntent:
     dynamic = allow_any_category()
     data = raw.model_dump()
@@ -251,6 +257,10 @@ def _finalise_intent(raw: ShoppingIntent, message: str) -> ShoppingIntent:
     }
     data["excluded_attributes"] = _clean_excluded(data["excluded_attributes"], allow_extra_keys=dynamic)
     data["explicit_budget"] = _grounded_budget(data.get("explicit_budget"), message)
+    if data["explicit_budget"] and _ADD_BUDGET_WORD_RE.search(message):
+        data["budget_action"] = "add"
+    elif data.get("budget_action") not in ("set", "add"):
+        data["budget_action"] = "set"
     data["applied_memory_ids"] = []  # empty on every fresh parse
     data["language"] = _final_language(message, data["language"])
     data["product_type"] = _normalise_product_type(data.get("product_type"))
@@ -717,6 +727,7 @@ async def explain_result(
     selected_offer: dict | None,
     verified_totals: dict,
     replan_log: list[dict],
+    preferred_language: str | None = None,
 ) -> ShoppingExplanation:
     """Explain the VERIFIED result (Arabic when ``intent.language == "ar"``,
     else English). One call at temperature 0.3, then the numeric guard: every
@@ -741,7 +752,8 @@ async def explain_result(
         by the system."``.
     """
     facts = _build_explain_facts(intent, applied_memories, selected_offer, verified_totals, replan_log)
-    language = "ar" if intent.language == "ar" else "en"
+    lang_choice = preferred_language or intent.language
+    language = lang_choice if lang_choice in {"en", "ar", "fr", "de", "ja"} else "en"
     allowed = set(numbers_in(json.dumps(facts, ensure_ascii=False)))
     payload: dict[str, Any] = {"language": language, "facts": facts}
     problem_numbers: list[str] = []

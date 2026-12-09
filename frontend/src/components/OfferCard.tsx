@@ -4,6 +4,7 @@ import {
   formatVariantParts,
   isExternalHttpUrl,
 } from "../api";
+import { formatLocalizedNumber, getUiText, type PreferredLanguage } from "../i18n";
 import type { CandidateOffer } from "../types";
 
 interface OfferCardProps {
@@ -11,6 +12,7 @@ interface OfferCardProps {
   selected: boolean;
   onSelect?: (offerId: string) => void;
   selectBusy?: boolean;
+  language?: PreferredLanguage;
 }
 
 export default function OfferCard({
@@ -18,7 +20,9 @@ export default function OfferCard({
   selected,
   onSelect,
   selectBusy = false,
+  language = "en",
 }: OfferCardProps) {
+  const t = getUiText(language);
   const variantParts = formatVariantParts(offer.variant);
   const liveExternalUrl =
     !offer.is_simulated && isExternalHttpUrl(offer.product_url)
@@ -31,6 +35,7 @@ export default function OfferCard({
         selected ? " offer-card-selected" : ""
       }`}
       data-selected={selected ? "true" : "false"}
+      dir={language === "ar" ? "rtl" : undefined}
     >
       <div
         style={{
@@ -48,13 +53,13 @@ export default function OfferCard({
           </div>
         </div>
         <div className="row-actions">
-          {selected && <span className="badge badge-success">Selected</span>}
+          {selected && <span className="badge badge-success">{t.selected}</span>}
           <span
             className={`badge ${
               offer.within_budget ? "badge-success" : "badge-danger"
             }`}
           >
-            {offer.within_budget ? "Within budget" : "Over budget"}
+            {offer.within_budget ? t.withinBudget : t.overBudget}
           </span>
         </div>
       </div>
@@ -64,9 +69,9 @@ export default function OfferCard({
           {offer.store_name}
         </span>
         {offer.is_simulated ? (
-          <span className="badge badge-demo">Simulated store</span>
+          <span className="badge badge-demo">{t.simulatedStore}</span>
         ) : (
-          <span className="badge badge-success">Live store</span>
+          <span className="badge badge-success">{t.liveStore}</span>
         )}
       </div>
 
@@ -80,12 +85,12 @@ export default function OfferCard({
         }}
       >
         <div style={{ display: "flex", justifyContent: "space-between" }}>
-          <span className="muted">Price</span>
-          <span>{formatMoney(offer.price)}</span>
+          <span className="muted">{t.price}</span>
+          <span>{formatMoney(offer.price, language)}</span>
         </div>
         <div style={{ display: "flex", justifyContent: "space-between" }}>
-          <span className="muted">Delivery</span>
-          <span>{formatMoney(offer.delivery_fee)}</span>
+          <span className="muted">{t.delivery}</span>
+          <span>{formatMoney(offer.delivery_fee, language)}</span>
         </div>
         <div
           style={{
@@ -96,23 +101,25 @@ export default function OfferCard({
             borderTop: "1px solid var(--glass-border)",
           }}
         >
-          <strong>Total</strong>
-          <strong>{formatMoney(offer.total)}</strong>
+          <strong>{t.total}</strong>
+          <strong>{formatMoney(offer.total, language)}</strong>
         </div>
       </div>
 
       <div className="muted" style={{ fontSize: "0.84rem" }}>
         {variantParts.map((part, idx) => (
-          <span key={idx}>{part} · </span>
+          <span key={idx}>{formatLocalizedNumber(part, language)} · </span>
         ))}
-        <span>Stock: {offer.stock_status}</span>
+        <span>
+          {t.stock}: {offer.stock_status}
+        </span>
       </div>
 
       <div className="row-actions">
         <span className="badge">
           {offer.search_pass === 1
-            ? "Preferred-brand search"
-            : "Broadened search"}
+            ? t.preferredBrandSearch
+            : t.broadenedSearch}
         </span>
       </div>
 
@@ -143,7 +150,7 @@ export default function OfferCard({
               rel="noopener noreferrer"
               style={{ color: "var(--accent)", fontWeight: 600 }}
             >
-              Official site ({extractHostname(liveExternalUrl)}) ↗
+              {t.officialSite(extractHostname(liveExternalUrl))}
             </a>
           ) : (
             offer.product_url
@@ -158,7 +165,7 @@ export default function OfferCard({
             disabled={selectBusy || selected}
             onClick={() => onSelect(offer.offer_id)}
           >
-            {selected ? "Selected ✓" : "Choose option"}
+            {selected ? t.chosenCheck : t.chooseOption}
           </button>
         )}
       </div>

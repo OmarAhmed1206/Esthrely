@@ -83,6 +83,7 @@ class ShoppingIntent(BaseModel):
     preferred_attributes: dict[str, str] = Field(default_factory=dict)
     excluded_attributes: dict[str, list[str]] = Field(default_factory=dict)
     explicit_budget: str | None = None
+    budget_action: Literal["set", "add"] = "set"
     remember_request: bool = False
     applied_memory_ids: list[str] = Field(default_factory=list)
     clarification_question: str | None = None
@@ -399,18 +400,29 @@ def normalise_text(text: str) -> str:
     return " ".join(str(text).split()).casefold()
 
 
-_NUMBER_RE = re.compile(r"[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?")
+_NUMBER_RE = re.compile(
+    r"([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?)"
+    r"(\s*(?:k|m|thousands?|millions?|ألف|الف|الاف|آلاف|مليون)(?![a-zA-Z\u0621-\u064A]))?",
+    re.IGNORECASE,
+)
 
 
 def numbers_in(text: str) -> list[Decimal]:
     """Every number token in ``text`` (Arabic-Indic digits normalised,
-    thousands commas removed). Used to ground budgets and explanations."""
+    thousands commas removed, optional k/m/thousand/million suffixes expanded).
+    Used to ground budgets and explanations."""
     out: list[Decimal] = []
-    for token in _NUMBER_RE.findall(normalise_digits(text)):
+    for raw_num, suffix in _NUMBER_RE.findall(normalise_digits(text)):
         try:
-            out.append(Decimal(token.replace(",", "")))
+            val = Decimal(raw_num.replace(",", ""))
         except InvalidOperation:  # pragma: no cover - regex guarantees digits
             continue
+        suf = (suffix or "").strip().lower()
+        if suf in ("k", "thousand", "thousands", "ألف", "الف", "الاف", "آلاف"):
+            val *= Decimal("1000")
+        elif suf in ("m", "million", "millions", "مليون"):
+            val *= Decimal("1000000")
+        out.append(val)
     return out
 
 

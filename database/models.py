@@ -89,6 +89,10 @@ class UserProfile(Base):
             "preferred_language IN ('en', 'ar', 'fr', 'de', 'ja')",
             name="preferred_language",
         ),
+        CheckConstraint(
+            "payment_method IN ('cash', 'credit_card')",
+            name="payment_method",
+        ),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
@@ -96,6 +100,23 @@ class UserProfile(Base):
     )
     preferred_language: Mapped[str] = mapped_column(
         String(12), nullable=False, default="en", server_default=text("'en'")
+    )
+    payment_method: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="cash", server_default=text("'cash'")
+    )
+    full_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    phone_number: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    address_line: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    city: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    governorate: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    zip_code: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    apartment_number: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    door_number: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    emergency_address: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    address_pin_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    delivery_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    auto_complete_on_approval: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
@@ -530,3 +551,58 @@ class OrderItem(Base):
     )
 
     order: Mapped[Order] = relationship(back_populates="items")
+
+
+class CartItem(Base):
+    __tablename__ = "cart_items"
+    __table_args__ = (
+        CheckConstraint("quantity > 0", name="quantity_positive"),
+        CheckConstraint("price >= 0", name="price_non_negative"),
+        CheckConstraint("delivery_fee >= 0", name="delivery_fee_non_negative"),
+        CheckConstraint(
+            "status IN ('in_cart', 'checked_out')",
+            name="status",
+        ),
+        Index(
+            "ix_cart_items_user_status_created",
+            "user_id",
+            "status",
+            text("created_at DESC"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    request_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("shopping_requests.id", ondelete="SET NULL"), nullable=True
+    )
+    order_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("orders.id", ondelete="SET NULL"), nullable=True
+    )
+    store_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    product_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    brand: Mapped[str] = mapped_column(
+        String(120), nullable=False, default="", server_default=text("''")
+    )
+    variant: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb")
+    )
+    product_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    delivery_fee: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), nullable=False, default=Decimal("0.00"), server_default=text("0")
+    )
+    currency: Mapped[str] = mapped_column(
+        String(3), nullable=False, default="EGP", server_default=text("'EGP'")
+    )
+    quantity: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="in_cart", server_default=text("'in_cart'")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

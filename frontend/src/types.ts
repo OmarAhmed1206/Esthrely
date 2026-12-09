@@ -24,8 +24,24 @@ export interface AuthResponse {
   user: User;
 }
 
+export type PaymentMethod = "cash" | "credit_card";
+
 export interface Profile {
   preferred_language: "en" | "ar" | "fr" | "de" | "ja";
+  payment_method?: PaymentMethod;
+  full_name?: string | null;
+  phone_number?: string | null;
+  address_line?: string | null;
+  city?: string | null;
+  governorate?: string | null;
+  zip_code?: string | null;
+  apartment_number?: string | null;
+  door_number?: string | null;
+  emergency_address?: string | null;
+  address_pin?: string | null;
+  has_address_pin?: boolean;
+  delivery_notes?: string | null;
+  auto_complete_on_approval?: boolean;
 }
 
 export interface BudgetInput {
@@ -213,4 +229,44 @@ export interface Order {
   currency: "EGP";
   created_at: string;
   items: OrderItem[];
+}
+
+export interface CartItem {
+  id: string;
+  request_id: string | null;
+  order_id: string | null;
+  store_name: string;
+  product_name: string;
+  brand: string;
+  variant: Record<string, string>;
+  product_url?: string | null;
+  price: string;
+  delivery_fee: string;
+  currency: "EGP";
+  quantity: number;
+  created_at: string;
+}
+
+export interface CartStoreGroup {
+  store_name: string;
+  items: CartItem[];
+  item_subtotal: string;
+  delivery_total: string;
+  store_total: string;
+}
+
+export interface Cart {
+  groups: CartStoreGroup[];
+  total_items: number;
+  grand_total: string;
+  currency: "EGP";
+}
+
+export interface CartCheckoutResult {
+  checked_out_count: number;
+  payment_method: PaymentMethod;
+  grand_total: string;
+  currency: "EGP";
+  delivery_summary: string;
+  groups: CartStoreGroup[];
 }
