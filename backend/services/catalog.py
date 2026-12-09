@@ -51,11 +51,23 @@ _NON_RETAIL_HOSTS = frozenset(
 )
 
 
+_GENERIC_LISTING_PATHS = ("/s", "/search", "/catalogsearch", "/shop", "/products", "/categories")
+
+
 def _is_retail_url(url: str) -> bool:
-    host = (urlparse(url).netloc or "").lower().removeprefix("www.")
+    parsed = urlparse(url)
+    host = (parsed.netloc or "").lower().removeprefix("www.")
     if not host:
         return False
-    return not any(host == bad or host.endswith(f".{bad}") for bad in _NON_RETAIL_HOSTS)
+    if any(host == bad or host.endswith(f".{bad}") for bad in _NON_RETAIL_HOSTS):
+        return False
+    path = (parsed.path or "").strip().rstrip("/").lower()
+    # Reject bare store homepages (e.g. https://amazon.eg/) — require an actual product path
+    if not path and not parsed.query:
+        return False
+    if path in _GENERIC_LISTING_PATHS:
+        return False
+    return True
 
 
 def _parse_snippet_currency_price(text: str) -> Decimal | None:
@@ -166,6 +178,7 @@ async def _search_serpapi(intent: Any, brand: str | None) -> list[OfferRow]:
                 offer_active=True,
                 product_active=True,
                 store_active=True,
+                search_query=used_query,
             )
         )
     return rows
@@ -240,6 +253,7 @@ async def _search_rapidapi(intent: Any, brand: str | None) -> list[OfferRow]:
                 offer_active=True,
                 product_active=True,
                 store_active=True,
+                search_query=used_query,
             )
         )
     return rows
@@ -319,11 +333,14 @@ async def _extract_web_offers_with_llm(
         {
             "task": (
                 "Extract up to 5 legitimate, real purchasable product offers from these live web search results. "
-                "ONLY include actual online store/retailer product pages (skip Wikipedia, blogs, recipes, social media, or news). "
-                "Each item MUST keep an exact 'url' from search_results (never invent URLs). "
+                "ONLY include direct online store/retailer PRODUCT pages (skip Wikipedia, blogs, recipes, social media, news, homepages, or generic search pages). "
+                "Each item MUST keep the exact direct product 'url' from search_results (never invent URLs). "
                 "Provide price_egp as a realistic Egyptian retail price in EGP (>= 5.00 EGP; convert USD/EUR if needed, or estimate realistic EGP retail price if snippet omits price). "
                 "NEVER confuse package size, weight, volume, or fat percentage (such as 1L, 1 kg, 1 pack, 2%) with the price. "
-                "Return JSON array of objects with keys: product_name, brand, store_name, price_egp, delivery_fee_egp, url."
+                "Also extract a 'specifications' object with ALL detailed technical specs found or known for the exact product model "
+                "(e.g. for TVs: panel_type [OLED/QLED/LED], screen_size, resolution, processor_motherboard, refresh_rate, smart_os, ports; "
+                "for electronics: cpu, ram, storage, display, battery; for other products: size, color, material, weight/volume). "
+                "Return JSON array of objects with keys: product_name, brand, store_name, price_egp, delivery_fee_egp, url, specifications."
             ),
             "query": query,
             "preferred_brand": brand,
@@ -351,9 +368,11 @@ async def _extract_web_offers_with_llm(
 
 async def _search_web(intent: Any, brand: str | None) -> list[OfferRow]:
     q = _build_query(intent, brand)
-    search_results = await _fetch_ddg_results(f"{q} official store price EGP", limit=8)
+    used_query = f"{q} official store price EGP"
+    search_results = await _fetch_ddg_results(used_query, limit=8)
     if not search_results:
-        search_results = await _fetch_ddg_results(q, limit=8)
+        used_query = q
+        search_results = await _fetch_ddg_results(used_query, limit=8)
     if not search_results:
         return []
 
@@ -381,6 +400,12 @@ async def _search_web(intent: Any, brand: str | None) -> list[OfferRow]:
         product_name = str(item.get("product_name") or q).strip()
         item_brand = str(item.get("brand") or brand or store_name).strip()
         oid = uuid5(NAMESPACE_URL, f"web:{url}:{product_name}")
+        raw_specs = item.get("specifications")
+        merged_variant = dict(req_attrs)
+        if isinstance(raw_specs, dict):
+            for k, v in raw_specs.items():
+                if v is not None and str(v).strip():
+                    merged_variant[str(k)] = str(v).strip()
         rows.append(
             OfferRow(
                 offer_id=oid,
@@ -396,12 +421,13 @@ async def _search_web(intent: Any, brand: str | None) -> list[OfferRow]:
                 currency="EGP",
                 delivery_fee=delivery_fee,
                 stock_status="in_stock",
-                variant=req_attrs,
+                variant=merged_variant,
                 product_url=url,
                 checked_at=now,
                 offer_active=True,
                 product_active=True,
                 store_active=True,
+                search_query=used_query,
             )
         )
 
@@ -439,6 +465,7 @@ async def _search_web(intent: Any, brand: str | None) -> list[OfferRow]:
                 offer_active=True,
                 product_active=True,
                 store_active=True,
+                search_query=used_query,
             )
         )
     return rows
@@ -493,7 +520,9 @@ def offer_to_dict(
         "total": f"{total:.2f}",
         "stock_status": row.stock_status,
         "variant": dict(row.variant),
+        "specifications": dict(row.variant),
         "product_url": row.product_url,
+        "search_query": row.search_query,
         "search_pass": search_pass,
         "within_budget": within_budget,
         "relevance_score": rank.get("relevance_score") if rank else None,

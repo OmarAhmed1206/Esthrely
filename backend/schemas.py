@@ -246,7 +246,9 @@ class CandidateOfferOut(BaseModel):
     total: Money
     stock_status: str
     variant: dict[str, Any]
+    specifications: dict[str, Any] = Field(default_factory=dict)
     product_url: str
+    search_query: str | None = None
     search_pass: int
     within_budget: bool
     relevance_score: float | None = None
@@ -282,6 +284,7 @@ class ShoppingResultOut(BaseModel):
     memory_proposals: list[MemoryProposalOut] = Field(default_factory=list)
     candidate_offers: list[CandidateOfferOut] = Field(default_factory=list)
     selected_offer: dict[str, UUID] | None = None
+    selected_offers: list[dict[str, UUID]] = Field(default_factory=list)
     replan_log: list[ReplanLogEntry] = Field(default_factory=list)
     explanation: ExplanationOut | None = None
     item_subtotal: Money | None = None
@@ -324,7 +327,8 @@ EMPTY_RESULT: dict[str, Any] = {
 
 
 class SelectOfferRequest(BaseModel):
-    offer_id: UUID
+    offer_id: UUID | None = None
+    offer_ids: list[UUID] | None = None
 
 
 class ApproveOut(BaseModel):

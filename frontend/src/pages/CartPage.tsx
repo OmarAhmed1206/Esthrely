@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   checkoutCart,
+  checkoutCartItem,
   formatMoney,
   formatVariantParts,
   getCart,
@@ -89,6 +90,24 @@ export default function CartPage({
       onCartChanged?.(0);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Checkout failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCheckoutItemFirst = async (itemId: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await checkoutCartItem(itemId);
+      setCheckoutDone(res);
+      const remaining = await getCart();
+      setCart(remaining);
+      onCartChanged?.(remaining.total_items);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not check out this item."
+      );
     } finally {
       setBusy(false);
     }
@@ -235,12 +254,26 @@ export default function CartPage({
                         style={{
                           display: "flex",
                           alignItems: "center",
-                          gap: "10px",
+                          gap: "8px",
+                          flexWrap: "wrap",
                         }}
                       >
                         <strong className="tabular">
                           {formatMoney(item.price, language)}
                         </strong>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-pill"
+                          disabled={
+                            busy ||
+                            paymentMethod === "credit_card" ||
+                            !hasDeliveryDetails
+                          }
+                          onClick={() => void handleCheckoutItemFirst(item.id)}
+                          style={{ padding: "4px 10px", fontSize: "0.78rem" }}
+                        >
+                          Check out this product first
+                        </button>
                         <button
                           type="button"
                           className="btn btn-secondary btn-pill"

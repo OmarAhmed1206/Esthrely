@@ -149,7 +149,11 @@ async def select_shopping_offer(
     session: AsyncSession = Depends(get_db),
 ) -> ShoppingResultOut:
     return await shopping_service.select_offer(
-        session, current_user.id, request_id, body.offer_id
+        session,
+        current_user.id,
+        request_id,
+        offer_id=body.offer_id,
+        offer_ids=body.offer_ids,
     )
 
 

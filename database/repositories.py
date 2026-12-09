@@ -95,6 +95,7 @@ class OfferRow:
     offer_active: bool
     product_active: bool
     store_active: bool
+    search_query: str | None = None
 
 
 _ALLOWED_MEMORY_KEYS = {"footwear.size", "footwear.color", "footwear.preferred_brand"}
@@ -895,23 +896,30 @@ async def create_order_for_request(
 
     result = req.result or {}
     selected = result.get("selected_offer") or {}
-    offer_id_str = selected.get("offer_id")
+    selected_list = result.get("selected_offers") or (
+        [{"offer_id": selected.get("offer_id")}] if selected.get("offer_id") else []
+    )
+    offer_ids_str = [str(s.get("offer_id")) for s in selected_list if s.get("offer_id")]
     grand_total_str = result.get("grand_total")
-    if not offer_id_str or grand_total_str is None:
+    if not offer_ids_str or grand_total_str is None:
         raise RequestNotApprovable("Request has no selected offer")
 
-    offer_id = UUID(str(offer_id_str))
+    offer_id = UUID(offer_ids_str[0])
     quoted_total = Decimal(str(grand_total_str))
 
     candidates = result.get("candidate_offers") or []
-    selected_candidate = next(
-        (c for c in candidates if str(c.get("offer_id")) == str(offer_id_str)),
-        None,
-    )
+    selected_candidates = [
+        c for oid in offer_ids_str
+        for c in candidates
+        if str(c.get("offer_id")) == oid
+    ]
 
-    if selected_candidate is not None and selected_candidate.get("is_simulated") is False:
-        item_price = Decimal(str(selected_candidate["price"]))
-        delivery_fee = Decimal(str(selected_candidate.get("delivery_fee", "0.00")))
+    if selected_candidates and all(c.get("is_simulated") is False for c in selected_candidates):
+        item_price = sum((Decimal(str(c["price"])) for c in selected_candidates), Decimal("0.00"))
+        delivery_fee = sum(
+            (Decimal(str(c.get("delivery_fee", "0.00"))) for c in selected_candidates),
+            Decimal("0.00"),
+        )
         live_total = item_price + delivery_fee
         await add_budget_spend(session, user_id, live_total)
 
@@ -921,41 +929,45 @@ async def create_order_for_request(
             item_subtotal=item_price,
             delivery_total=delivery_fee,
             total=live_total,
-            currency=str(selected_candidate.get("currency", "EGP")),
+            currency=str(selected_candidates[0].get("currency", "EGP")),
             status="simulated_placed",
         )
         session.add(order)
         await session.flush()
 
-        item = OrderItem(
-            order_id=order.id,
-            offer_id=None,
-            product_name=str(selected_candidate["product_name"]),
-            brand=str(selected_candidate.get("brand", "")),
-            store_name=str(selected_candidate["store_name"]),
-            variant=dict(selected_candidate.get("variant") or {}),
-            product_url=selected_candidate.get("product_url"),
-            price=item_price,
-            quantity=1,
-        )
-        session.add(item)
-        session.add(
-            CartItem(
-                user_id=user_id,
-                request_id=req.id,
-                order_id=order.id,
-                store_name=str(selected_candidate["store_name"]),
-                product_name=str(selected_candidate["product_name"]),
-                brand=str(selected_candidate.get("brand", "")),
-                variant=dict(selected_candidate.get("variant") or {}),
-                product_url=selected_candidate.get("product_url"),
-                price=item_price,
-                delivery_fee=delivery_fee,
-                currency=str(selected_candidate.get("currency", "EGP")),
-                quantity=1,
-                status="in_cart",
+        for cand in selected_candidates:
+            c_price = Decimal(str(cand["price"]))
+            c_deliv = Decimal(str(cand.get("delivery_fee", "0.00")))
+            session.add(
+                OrderItem(
+                    order_id=order.id,
+                    offer_id=None,
+                    product_name=str(cand["product_name"]),
+                    brand=str(cand.get("brand", "")),
+                    store_name=str(cand["store_name"]),
+                    variant=dict(cand.get("variant") or {}),
+                    product_url=cand.get("product_url"),
+                    price=c_price,
+                    quantity=1,
+                )
             )
-        )
+            session.add(
+                CartItem(
+                    user_id=user_id,
+                    request_id=req.id,
+                    order_id=order.id,
+                    store_name=str(cand["store_name"]),
+                    product_name=str(cand["product_name"]),
+                    brand=str(cand.get("brand", "")),
+                    variant=dict(cand.get("variant") or {}),
+                    product_url=cand.get("product_url"),
+                    price=c_price,
+                    delivery_fee=c_deliv,
+                    currency=str(cand.get("currency", "EGP")),
+                    quantity=1,
+                    status="in_cart",
+                )
+            )
         req.status = "approved"
         req.approval_status = "approved"
         await session.flush()
@@ -1066,15 +1078,18 @@ async def delete_cart_item(
 
 
 async def checkout_cart_items(
-    session: AsyncSession, user_id: UUID
+    session: AsyncSession, user_id: UUID, item_id: UUID | None = None
 ) -> list[CartItem]:
     items = await list_cart_items(session, user_id, status="in_cart")
+    if item_id is not None:
+        items = [it for it in items if it.id == item_id]
     if not items:
         return []
-    await session.execute(
-        update(CartItem)
-        .where(CartItem.user_id == user_id, CartItem.status == "in_cart")
-        .values(status="checked_out")
+    stmt = update(CartItem).where(
+        CartItem.user_id == user_id, CartItem.status == "in_cart"
     )
+    if item_id is not None:
+        stmt = stmt.where(CartItem.id == item_id)
+    await session.execute(stmt.values(status="checked_out"))
     await session.flush()
     return items

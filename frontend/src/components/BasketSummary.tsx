@@ -7,6 +7,7 @@ interface BasketSummaryProps {
   result: ShoppingResult;
   onApprove: () => void;
   onReject: () => void;
+  onRemoveOffer?: (offerId: string) => void;
   busy: boolean;
   order?: ApproveResult;
   language?: PreferredLanguage;
@@ -16,16 +17,23 @@ export default function BasketSummary({
   result,
   onApprove,
   onReject,
+  onRemoveOffer,
   busy,
   order,
   language = "en",
 }: BasketSummaryProps) {
   const t = getUiText(language);
-  const selectedOffer = result.selected_offer
-    ? (result.candidate_offers ?? []).find(
-        (o) => o.offer_id === result.selected_offer?.offer_id
-      )
-    : undefined;
+  const selectedIds = new Set(
+    result.selected_offers && result.selected_offers.length > 0
+      ? result.selected_offers.map((s) => s.offer_id)
+      : result.selected_offer
+        ? [result.selected_offer.offer_id]
+        : []
+  );
+  const selectedOffers = (result.candidate_offers ?? []).filter((o) =>
+    selectedIds.has(o.offer_id)
+  );
+  const selectedOffer = selectedOffers[0];
   const memoryUsed = result.explanation?.memory_used ?? [];
   const relaxedPrefs = result.explanation?.relaxed_preferences ?? [];
 
@@ -47,13 +55,50 @@ export default function BasketSummary({
         <h2 className="section-title" style={{ fontSize: "1.15rem" }}>
           {t.basketSummary}
         </h2>
-        {selectedOffer && (
+        {selectedOffers.length === 1 && selectedOffer && (
           <span className="badge badge-demo">
             {selectedOffer.brand} {selectedOffer.product_name} ·{" "}
             {selectedOffer.store_name}
           </span>
         )}
+        {selectedOffers.length > 1 && (
+          <span className="badge badge-demo">
+            {selectedOffers.length} offers selected
+          </span>
+        )}
       </div>
+
+      {selectedOffers.length > 0 && onRemoveOffer && !order && (
+        <div className="row-actions" style={{ flexWrap: "wrap", gap: "6px" }}>
+          {selectedOffers.map((so) => (
+            <span
+              key={so.offer_id}
+              className="badge"
+              style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
+            >
+              <span>
+                {so.product_name} ({so.store_name})
+              </span>
+              <button
+                type="button"
+                aria-label={`Remove ${so.product_name}`}
+                disabled={busy}
+                onClick={() => onRemoveOffer(so.offer_id)}
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  cursor: "pointer",
+                  color: "inherit",
+                  fontWeight: 700,
+                  padding: "0 2px",
+                }}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
 
       {result.status === "infeasible" && (
         <div className="alert alert-error" role="status">
@@ -128,7 +173,7 @@ export default function BasketSummary({
             <button
               type="button"
               className="btn btn-primary btn-pill"
-              disabled={busy || Boolean(order)}
+              disabled={busy || Boolean(order) || selectedOffers.length === 0}
               onClick={onApprove}
             >
               {busy ? t.processing : t.approve}

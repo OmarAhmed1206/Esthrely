@@ -133,7 +133,11 @@ def build_result_view(req: ShoppingRequest) -> ShoppingResultOut:
 
 
 async def select_offer(
-    session: AsyncSession, user_id: UUID, request_id: UUID, offer_id: UUID
+    session: AsyncSession,
+    user_id: UUID,
+    request_id: UUID,
+    offer_id: UUID | None = None,
+    offer_ids: list[UUID] | None = None,
 ) -> ShoppingResultOut:
     req = await repo.get_shopping_request(session, user_id, request_id)
     if req is None:
@@ -144,25 +148,50 @@ async def select_offer(
         res.update(req.result)
 
     offers = list(res.get("candidate_offers") or [])
-    chosen = next((o for o in offers if str(o.get("offer_id")) == str(offer_id)), None)
-    if chosen is None:
-        raise repo.NotFoundError("Offer not found in this request")
+    requested_ids = (
+        [str(oid) for oid in offer_ids]
+        if offer_ids is not None
+        else ([str(offer_id)] if offer_id is not None else [])
+    )
+    # Preserve order and deduplicate
+    seen: set[str] = set()
+    unique_ids: list[str] = []
+    for oid in requested_ids:
+        if oid not in seen:
+            seen.add(oid)
+            unique_ids.append(oid)
 
-    price = Decimal(str(chosen.get("price", "0.00")))
-    delivery = Decimal(str(chosen.get("delivery_fee", "0.00")))
+    chosen_offers: list[dict[str, Any]] = []
+    for oid in unique_ids:
+        match = next((o for o in offers if str(o.get("offer_id")) == oid), None)
+        if match is None:
+            raise repo.NotFoundError("Offer not found in this request")
+        chosen_offers.append(match)
+
+    price = sum((Decimal(str(o.get("price", "0.00"))) for o in chosen_offers), Decimal("0.00"))
+    delivery = sum(
+        (Decimal(str(o.get("delivery_fee", "0.00"))) for o in chosen_offers),
+        Decimal("0.00"),
+    )
     total = price + delivery
     budget_limit_raw = res.get("budget_limit") or res.get("budget_remaining_before_order") or "0.00"
     budget_limit = Decimal(str(budget_limit_raw))
     rem_before = Decimal(str(res.get("budget_remaining_before_order") or budget_limit_raw))
-    feasible = total <= budget_limit
+    feasible = bool(chosen_offers) and total <= budget_limit
 
-    res["selected_offer"] = {"offer_id": str(offer_id)}
+    res["selected_offers"] = [{"offer_id": oid} for oid in unique_ids]
+    res["selected_offer"] = {"offer_id": unique_ids[0]} if unique_ids else None
     res["item_subtotal"] = f"{price:.2f}"
     res["delivery_total"] = f"{delivery:.2f}"
     res["grand_total"] = f"{total:.2f}"
     res["is_feasible"] = feasible
     if feasible:
         res["projected_remaining_after_order"] = f"{(rem_before - total):.2f}"
+        res["shortfall"] = None
+        new_status = "awaiting_approval"
+        new_approval = "pending"
+    elif not chosen_offers:
+        res["projected_remaining_after_order"] = f"{rem_before:.2f}"
         res["shortfall"] = None
         new_status = "awaiting_approval"
         new_approval = "pending"

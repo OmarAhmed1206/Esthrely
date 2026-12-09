@@ -137,7 +137,9 @@ export interface CandidateOffer {
   total: string;
   stock_status: "in_stock" | "out_of_stock" | "unknown";
   variant: Record<string, string>;
+  specifications?: Record<string, string>;
   product_url: string;
+  search_query?: string | null;
   search_pass: 1 | 2;
   within_budget: boolean;
   relevance_score: number | null;
@@ -173,6 +175,7 @@ export interface ShoppingResult {
   memory_proposals: MemoryProposal[];
   candidate_offers: CandidateOffer[];
   selected_offer: { offer_id: string } | null;
+  selected_offers?: Array<{ offer_id: string }> | null;
   replan_log: ReplanLogEntry[];
   explanation: Explanation | null;
   item_subtotal: string | null;

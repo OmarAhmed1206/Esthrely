@@ -978,6 +978,14 @@ describe("ShopWise AI Workspace App", () => {
         ],
       });
 
+      const composer = await screen.findByRole("textbox");
+      await waitFor(() => {
+        expect(composer).toHaveValue("Find wireless headphones under 2000 EGP");
+      });
+      expect(api.createShoppingRequest).not.toHaveBeenCalled();
+
+      await user.keyboard("{Enter}");
+
       await waitFor(() => {
         expect(api.createShoppingRequest).toHaveBeenCalledWith({
           conversation_id: null,

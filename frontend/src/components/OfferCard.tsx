@@ -23,7 +23,11 @@ export default function OfferCard({
   language = "en",
 }: OfferCardProps) {
   const t = getUiText(language);
-  const variantParts = formatVariantParts(offer.variant);
+  const specsMap =
+    offer.specifications && Object.keys(offer.specifications).length > 0
+      ? offer.specifications
+      : offer.variant;
+  const variantParts = formatVariantParts(specsMap);
   const liveExternalUrl =
     !offer.is_simulated && isExternalHttpUrl(offer.product_url)
       ? offer.product_url.trim()
@@ -107,20 +111,30 @@ export default function OfferCard({
       </div>
 
       <div className="muted" style={{ fontSize: "0.84rem" }}>
-        {variantParts.map((part, idx) => (
-          <span key={idx}>{formatLocalizedNumber(part, language)} · </span>
-        ))}
+        {variantParts.length > 0 && (
+          <div style={{ marginBottom: "4px" }}>
+            <strong style={{ color: "var(--text)" }}>Specs: </strong>
+            {variantParts
+              .map((part) => formatLocalizedNumber(part, language))
+              .join(" · ")}
+          </div>
+        )}
         <span>
           {t.stock}: {offer.stock_status}
         </span>
       </div>
 
-      <div className="row-actions">
+      <div className="row-actions" style={{ flexWrap: "wrap", gap: "6px" }}>
         <span className="badge">
           {offer.search_pass === 1
             ? t.preferredBrandSearch
             : t.broadenedSearch}
         </span>
+        {offer.search_query && (
+          <span className="badge" title="Exact search query used">
+            Search: &ldquo;{offer.search_query}&rdquo;
+          </span>
+        )}
       </div>
 
       {offer.relevance_reason && (
@@ -162,10 +176,11 @@ export default function OfferCard({
             type="button"
             className={`btn btn-pill ${selected ? "btn-primary" : "btn-secondary"}`}
             style={{ padding: "6px 14px", fontSize: "0.82rem" }}
-            disabled={selectBusy || selected}
+            disabled={selectBusy}
+            aria-pressed={selected}
             onClick={() => onSelect(offer.offer_id)}
           >
-            {selected ? t.chosenCheck : t.chooseOption}
+            {selected ? `${t.chosenCheck} (Uncheck)` : t.chooseOption}
           </button>
         )}
       </div>

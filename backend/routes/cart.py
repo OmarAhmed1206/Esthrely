@@ -101,10 +101,8 @@ async def remove_cart_item(
     return _build_cart_out(rows)
 
 
-@router.post("/checkout", response_model=CartCheckoutOut)
-async def checkout_cart(
-    current_user: User = Depends(get_current_user),
-    session: AsyncSession = Depends(get_db),
+async def _execute_cart_checkout(
+    session: AsyncSession, current_user: User, item_id: UUID | None = None
 ) -> CartCheckoutOut:
     profile = await repo.get_profile(session, current_user.id)
     payment_method = getattr(profile, "payment_method", "cash") or "cash"
@@ -123,11 +121,11 @@ async def checkout_cart(
             detail="Please add your delivery address, phone number, and zip code in Settings before checking out.",
         )
 
-    rows = await repo.checkout_cart_items(session, current_user.id)
+    rows = await repo.checkout_cart_items(session, current_user.id, item_id=item_id)
     if not rows:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Your cart is empty.",
+            detail="Your cart is empty." if item_id is None else "Cart item not found.",
         )
     await session.commit()
 
@@ -161,3 +159,20 @@ async def checkout_cart(
         delivery_summary=delivery_summary,
         groups=cart_view.groups,
     )
+
+
+@router.post("/checkout", response_model=CartCheckoutOut)
+async def checkout_cart(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> CartCheckoutOut:
+    return await _execute_cart_checkout(session, current_user)
+
+
+@router.post("/items/{item_id}/checkout", response_model=CartCheckoutOut)
+async def checkout_single_cart_item(
+    item_id: UUID,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db),
+) -> CartCheckoutOut:
+    return await _execute_cart_checkout(session, current_user, item_id=item_id)

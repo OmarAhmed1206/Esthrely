@@ -446,8 +446,6 @@ export default function ShoppingPage({
     recognition.interimResults = true;
     recognition.lang = SPEECH_LANG_BY_PREFERENCE[language] ?? "en-US";
 
-    let sentFinal = false;
-
     recognition.onresult = (event: SpeechRecognitionEventLike) => {
       let full = "";
       let hasFinal = false;
@@ -460,11 +458,10 @@ export default function ShoppingPage({
       transcriptRef.current = trimmed;
       setComposer(trimmed);
 
-      if (hasFinal && trimmed && !sentFinal) {
-        sentFinal = true;
+      if (hasFinal && trimmed) {
         setListening(false);
         recognitionRef.current = null;
-        void sendMessageRef.current(trimmed);
+        textareaRef.current?.focus();
       }
     };
 
@@ -481,11 +478,7 @@ export default function ShoppingPage({
     recognition.onend = () => {
       setListening(false);
       recognitionRef.current = null;
-      const pending = transcriptRef.current.trim();
-      if (pending && !sentFinal) {
-        sentFinal = true;
-        void sendMessageRef.current(pending);
-      }
+      textareaRef.current?.focus();
     };
 
     recognitionRef.current = recognition;
@@ -575,12 +568,20 @@ export default function ShoppingPage({
     }
   };
 
-  const handleSelectOffer = async (requestId: string, offerId: string) => {
+  const handleToggleOffer = async (
+    requestId: string,
+    offerId: string,
+    currentSelectedIds: string[]
+  ) => {
     if (actionBusy || ordersByRequest[requestId]) return;
     setActionBusy(true);
     setError(null);
+    const exists = currentSelectedIds.includes(offerId);
+    const nextIds = exists
+      ? currentSelectedIds.filter((id) => id !== offerId)
+      : [...currentSelectedIds, offerId];
     try {
-      const updated = await selectOffer(requestId, offerId);
+      const updated = await selectOffer(requestId, nextIds);
       upsertResult(updated);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not select offer.");
@@ -918,24 +919,34 @@ export default function ShoppingPage({
                           {t.offersCount(candidateOffers.length)})
                         </h2>
                         <div className="offers-grid">
-                          {candidateOffers.map((offer) => (
-                            <OfferCard
-                              key={offer.offer_id}
-                              offer={offer}
-                              language={language}
-                              selected={
-                                res.selected_offer?.offer_id === offer.offer_id
-                              }
-                              selectBusy={actionBusy || Boolean(reqOrder)}
-                              onSelect={
-                                res.status === "awaiting_approval" ||
-                                res.status === "infeasible"
-                                  ? (id) =>
-                                      void handleSelectOffer(res.request_id, id)
-                                  : undefined
-                              }
-                            />
-                          ))}
+                          {(() => {
+                            const selectedIds =
+                              res.selected_offers && res.selected_offers.length > 0
+                                ? res.selected_offers.map((s) => s.offer_id)
+                                : res.selected_offer?.offer_id
+                                  ? [res.selected_offer.offer_id]
+                                  : [];
+                            return candidateOffers.map((offer) => (
+                              <OfferCard
+                                key={offer.offer_id}
+                                offer={offer}
+                                language={language}
+                                selected={selectedIds.includes(offer.offer_id)}
+                                selectBusy={actionBusy || Boolean(reqOrder)}
+                                onSelect={
+                                  res.status === "awaiting_approval" ||
+                                  res.status === "infeasible"
+                                    ? (id) =>
+                                        void handleToggleOffer(
+                                          res.request_id,
+                                          id,
+                                          selectedIds
+                                        )
+                                    : undefined
+                                }
+                              />
+                            ));
+                          })()}
                         </div>
                       </section>
 
@@ -944,6 +955,25 @@ export default function ShoppingPage({
                         language={language}
                         onApprove={() => void handleApprove(res.request_id)}
                         onReject={() => void handleReject(res.request_id)}
+                        onRemoveOffer={
+                          res.status === "awaiting_approval" ||
+                          res.status === "infeasible"
+                            ? (id) => {
+                                const selectedIds =
+                                  res.selected_offers &&
+                                  res.selected_offers.length > 0
+                                    ? res.selected_offers.map((s) => s.offer_id)
+                                    : res.selected_offer?.offer_id
+                                      ? [res.selected_offer.offer_id]
+                                      : [];
+                                void handleToggleOffer(
+                                  res.request_id,
+                                  id,
+                                  selectedIds
+                                );
+                              }
+                            : undefined
+                        }
                         busy={actionBusy}
                         order={reqOrder}
                       />

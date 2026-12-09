@@ -508,13 +508,16 @@ export async function deleteMemory(
 
 export async function selectOffer(
   requestId: string,
-  offerId: string
+  offerIdOrIds: string | string[]
 ): Promise<ShoppingResult> {
+  const payload = Array.isArray(offerIdOrIds)
+    ? { offer_ids: offerIdOrIds }
+    : { offer_id: offerIdOrIds };
   return request<ShoppingResult>(
     `/shopping-requests/${requestId}/select-offer`,
     {
       method: "POST",
-      body: JSON.stringify({ offer_id: offerId }),
+      body: JSON.stringify(payload),
     }
   );
 }
@@ -552,6 +555,14 @@ export async function removeCartItem(itemId: string): Promise<Cart> {
 
 export async function checkoutCart(): Promise<CartCheckoutResult> {
   return request<CartCheckoutResult>("/cart/checkout", {
+    method: "POST",
+  });
+}
+
+export async function checkoutCartItem(
+  itemId: string
+): Promise<CartCheckoutResult> {
+  return request<CartCheckoutResult>(`/cart/items/${itemId}/checkout`, {
     method: "POST",
   });
 }
