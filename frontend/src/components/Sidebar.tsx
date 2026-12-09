@@ -44,7 +44,7 @@ function saveIdList(key: string, ids: string[]): void {
   }
 }
 
-import { getUiText, type PreferredLanguage } from "../i18n";
+import { getSiteText, getUiText, type PreferredLanguage } from "../i18n";
 
 interface SidebarProps {
   user: User | null;
@@ -340,7 +340,9 @@ export default function Sidebar({
             </svg>
             {!collapsed && (
               <span>
-                {newConversationCooldown ? "Ready..." : "New conversation"}
+                {newConversationCooldown
+                  ? getSiteText(language).ready
+                  : getSiteText(language).newConversation}
               </span>
             )}
           </button>
@@ -352,7 +354,7 @@ export default function Sidebar({
             {visibleConversations.length > 0 && (
               <div className="sidebar-search-wrap">
                 <label htmlFor="conv-search" className="sr-only">
-                  Search conversations
+                  {getSiteText(language).searchConversations}
                 </label>
                 <input
                   id="conv-search"
@@ -360,7 +362,7 @@ export default function Sidebar({
                   className="sidebar-search"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search conversations..."
+                  placeholder={getSiteText(language).searchConversations}
                 />
               </div>
             )}
@@ -468,7 +470,7 @@ export default function Sidebar({
                       setManageOpen(true);
                     }}
                   >
-                    Manage memories
+                    {getSiteText(language).manageMemories}
                   </button>
                 </div>
               )}
@@ -504,7 +506,7 @@ export default function Sidebar({
             </svg>
             {!collapsed && (
               <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <span>Cart</span>
+                <span>{getSiteText(language).cart}</span>
                 {cartCount > 0 && (
                   <span className="sidebar-count tabular">{cartCount}</span>
                 )}
@@ -518,14 +520,14 @@ export default function Sidebar({
             className={({ isActive }) =>
               `sidebar-footer-link${isActive ? " is-active" : ""}`
             }
-            title="Orders"
+            title={getSiteText(language).orders}
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
               <path d="M3 6h18" />
               <path d="M16 10a4 4 0 0 1-8 0" />
             </svg>
-            {!collapsed && <span>Orders</span>}
+            {!collapsed && <span>{getSiteText(language).orders}</span>}
           </NavLink>
 
           <NavLink
@@ -534,13 +536,13 @@ export default function Sidebar({
             className={({ isActive }) =>
               `sidebar-footer-link${isActive ? " is-active" : ""}`
             }
-            title="Settings"
+            title={getSiteText(language).settings}
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
               <circle cx="12" cy="12" r="3" />
             </svg>
-            {!collapsed && <span>Settings</span>}
+            {!collapsed && <span>{getSiteText(language).settings}</span>}
           </NavLink>
 
           <div className="sidebar-user-row">
@@ -633,11 +635,10 @@ export default function Sidebar({
               className="section-title"
               style={{ fontSize: "1.15rem" }}
             >
-              Log out of Eshtrely?
+              {getSiteText(language).logoutTitle}
             </h2>
             <p className="muted" style={{ margin: 0 }}>
-              You will need to sign in again to access your conversations and
-              saved memories.
+              {getSiteText(language).logoutBody}
             </p>
             <div className="row-actions" style={{ justifyContent: "flex-end" }}>
               <button
@@ -645,14 +646,14 @@ export default function Sidebar({
                 className="btn btn-secondary btn-pill"
                 onClick={() => setLogoutConfirmOpen(false)}
               >
-                Cancel
+                {getSiteText(language).cancel}
               </button>
               <button
                 type="button"
                 className="btn btn-danger btn-pill"
                 onClick={handleConfirmLogout}
               >
-                Confirm logout
+                {getSiteText(language).confirmLogout}
               </button>
             </div>
           </div>

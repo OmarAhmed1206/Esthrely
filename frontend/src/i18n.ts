@@ -271,3 +271,169 @@ export function getUiText(
 ): StoreComparisonStrings {
   return TEXT_BY_LANG[language] ?? TEXT_BY_LANG.en;
 }
+
+export interface SiteText {
+  newConversation: string;
+  ready: string;
+  searchConversations: string;
+  pinned: string;
+  recent: string;
+  aiMemories: string;
+  manageMemories: string;
+  cart: string;
+  orders: string;
+  settings: string;
+  logout: string;
+  cancel: string;
+  confirmLogout: string;
+  logoutTitle: string;
+  logoutBody: string;
+  deleteConvTitle: string;
+  confirmDelete: string;
+  cartTitle: string;
+  cartSubtitle: string;
+  cartEmpty: string;
+  backToShopping: string;
+  subtotal: string;
+  checkoutSummary: string;
+  editSettings: string;
+  paymentMethod: string;
+  cashOnDelivery: string;
+  creditCardFuture: string;
+  deliveryDetails: string;
+  missingDelivery: string;
+  cartGrandTotal: string;
+  completePurchase: string;
+  completingPurchase: string;
+  checkOutFirst: string;
+  remove: string;
+  openStoreLink: string;
+  purchaseCompleted: string;
+  deliveringTo: string;
+  ordersTitle: string;
+  ordersSubtitle: string;
+  noOrdersYet: string;
+  settingsTitle: string;
+  settingsSubtitle: string;
+  languageSection: string;
+  preferredLangLabel: string;
+  languageHelper: string;
+  languageSaved: string;
+  themeSection: string;
+  budgetSection: string;
+  deliverySection: string;
+  saveDelivery: string;
+}
+
+const EN_SITE_TEXT: SiteText = {
+  newConversation: "New conversation",
+  ready: "Ready...",
+  searchConversations: "Search conversations...",
+  pinned: "Pinned",
+  recent: "Recent",
+  aiMemories: "Your AI Memories",
+  manageMemories: "Manage memories",
+  cart: "Cart",
+  orders: "Orders",
+  settings: "Settings",
+  logout: "Logout",
+  cancel: "Cancel",
+  confirmLogout: "Confirm logout",
+  logoutTitle: "Log out of Eshtrely?",
+  logoutBody: "You will need to sign in again to access your conversations and saved memories.",
+  deleteConvTitle: "Delete conversation?",
+  confirmDelete: "Confirm delete",
+  cartTitle: "Shopping Cart",
+  cartSubtitle: "Approved items grouped by store",
+  cartEmpty: "Your cart is empty. Approve a product in chat to add it here.",
+  backToShopping: "Back to Shopping",
+  subtotal: "Subtotal",
+  checkoutSummary: "Checkout Summary",
+  editSettings: "Edit payment & delivery in Settings",
+  paymentMethod: "Payment method",
+  cashOnDelivery: "Cash on Delivery",
+  creditCardFuture: "Credit Card (Future feature)",
+  deliveryDetails: "Delivery details",
+  missingDelivery: "Missing address, phone, or zip code",
+  cartGrandTotal: "Cart grand total",
+  completePurchase: "Complete Purchase",
+  completingPurchase: "Completing purchase...",
+  checkOutFirst: "Check out this product first",
+  remove: "Remove",
+  openStoreLink: "Open store link",
+  purchaseCompleted: "Purchase completed!",
+  deliveringTo: "Delivering to",
+  ordersTitle: "Order History",
+  ordersSubtitle: "All your approved and placed orders",
+  noOrdersYet: "No orders yet. Start shopping in chat and approve a basket.",
+  settingsTitle: "Settings",
+  settingsSubtitle: "Manage your language, theme, budget, and delivery details",
+  languageSection: "Language",
+  preferredLangLabel: "Preferred AI & website language",
+  languageHelper: "Changes both the Eshtrely website interface and AI assistant responses.",
+  languageSaved: "Preferred language saved.",
+  themeSection: "Appearance",
+  budgetSection: "Budget",
+  deliverySection: "Delivery & Checkout Details",
+  saveDelivery: "Save Delivery & Payment Settings",
+};
+
+const AR_EG_SITE_TEXT: Partial<SiteText> = {
+  newConversation: "محادثة جديدة",
+  ready: "جاهز...",
+  searchConversations: "دور في المحادثات...",
+  pinned: "المثبتة",
+  recent: "الأخيرة",
+  aiMemories: "ذكريات الذكاء الاصطناعي",
+  manageMemories: "إدارة التفضيلات",
+  cart: "السلة",
+  orders: "الطلبات",
+  settings: "الإعدادات",
+  logout: "تسجيل الخروج",
+  cancel: "إلغاء",
+  confirmLogout: "تأكيد الخروج",
+  logoutTitle: "تخرج من اشتريلي؟",
+  logoutBody: "هتحتاج تسجل دخول تاني عشان تشوف محادثاتك وتفضيلاتك.",
+  deleteConvTitle: "تمسح المحادثة؟",
+  confirmDelete: "تأكيد الحذف",
+  cartTitle: "سلة المشتريات",
+  cartSubtitle: "المنتجات اللي وافقت عليها متجمعة حسب المتجر",
+  cartEmpty: "سلتك فاضية دلوقتي. وافق على أي منتج في الشات وهينزل هنا.",
+  backToShopping: "ارجع للتسوق",
+  subtotal: "المجموع الفرعي",
+  checkoutSummary: "ملخص الدفع والتوصيل",
+  editSettings: "تعديل الدفع والعنوان من الإعدادات",
+  paymentMethod: "طريقة الدفع",
+  cashOnDelivery: "الدفع عند الاستلام (كاش)",
+  creditCardFuture: "بطاقة ائتمان (ميزة قادمة)",
+  deliveryDetails: "بيانات التوصيل",
+  missingDelivery: "ناقص العنوان أو رقم التليفون أو الرمز البريدي",
+  cartGrandTotal: "إجمالي السلة كله",
+  completePurchase: "تأكيد الشراء كله",
+  completingPurchase: "بنأكد الطلب...",
+  checkOutFirst: "اشتري المنتج ده الأول",
+  remove: "امسح",
+  openStoreLink: "افتح لينك المتجر",
+  purchaseCompleted: "تم تأكيد الشراء بنجاح!",
+  deliveringTo: "التوصيل لـ",
+  ordersTitle: "سجل الطلبات",
+  ordersSubtitle: "كل الطلبات اللي وافقت عليها واتسجلت",
+  noOrdersYet: "مفيش طلبات لسه. ابدأ شات التسوق ووافق على أي عرض.",
+  settingsTitle: "الإعدادات",
+  settingsSubtitle: "ظبط اللغة، المظهر، الميزانية، وبيانات التوصيل",
+  languageSection: "اللغة",
+  preferredLangLabel: "اللغة المفضلة للموقع والمساعد الذكي",
+  languageHelper: "بيغيّر لغة الموقع كله وكمان لغة كلام المساعد الذكي بالمصري.",
+  languageSaved: "تم حفظ اللغة المفضلة.",
+  themeSection: "المظهر",
+  budgetSection: "الميزانية",
+  deliverySection: "بيانات التوصيل والدفع",
+  saveDelivery: "حفظ بيانات التوصيل والدفع",
+};
+
+export function getSiteText(language: PreferredLanguage = "en"): SiteText {
+  if (language === "ar") {
+    return { ...EN_SITE_TEXT, ...AR_EG_SITE_TEXT };
+  }
+  return EN_SITE_TEXT;
+}

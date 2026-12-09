@@ -5,7 +5,7 @@ import {
   isExternalHttpUrl,
   listOrders,
 } from "../api";
-import { formatLocalizedNumber, type PreferredLanguage } from "../i18n";
+import { formatLocalizedNumber, getSiteText, type PreferredLanguage } from "../i18n";
 import type { Order } from "../types";
 
 export default function OrdersPage({
@@ -46,12 +46,14 @@ export default function OrdersPage({
     return <p className="muted">Loading orders...</p>;
   }
 
+  const st = getSiteText(language);
+
   return (
     <div className="form-stack" style={{ gap: "18px" }}>
       <div>
-        <h1 className="page-title">Order History</h1>
+        <h1 className="page-title">{st.ordersTitle}</h1>
         <p className="muted" style={{ margin: "2px 0 0" }}>
-          All orders below are simulated demo purchases
+          {st.ordersSubtitle}
         </p>
       </div>
 
@@ -64,7 +66,7 @@ export default function OrdersPage({
       {orders.length === 0 ? (
         <div className="card">
           <p className="muted" style={{ margin: 0 }}>
-            No simulated orders yet.
+            {st.noOrdersYet}
           </p>
         </div>
       ) : (

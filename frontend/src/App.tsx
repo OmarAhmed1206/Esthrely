@@ -25,7 +25,7 @@ import {
   listConversations,
   listMemories,
 } from "./api";
-import type { PreferredLanguage } from "./i18n";
+import { getSiteText, type PreferredLanguage } from "./i18n";
 import Sidebar from "./components/Sidebar";
 import CartPage from "./pages/CartPage";
 import LoginPage from "./pages/LoginPage";
@@ -237,6 +237,11 @@ function WorkspaceShell({
   }, []);
 
   useEffect(() => {
+    document.documentElement.dir = language === "ar" ? "rtl" : "ltr";
+    document.documentElement.lang = language;
+  }, [language]);
+
+  useEffect(() => {
     if (!getToken()) return;
     let active = true;
 
@@ -351,7 +356,7 @@ function WorkspaceShell({
                   <line x1="3" y1="18" x2="21" y2="18" />
                 </svg>
               </button>
-              <span className="topbar-title">Settings</span>
+              <span className="topbar-title">{getSiteText(language).settings}</span>
             </div>
             <SettingsPage
               onBudgetChanged={(b) => setBudget(b)}
@@ -375,7 +380,7 @@ function WorkspaceShell({
                   <line x1="3" y1="18" x2="21" y2="18" />
                 </svg>
               </button>
-              <span className="topbar-title">Orders</span>
+              <span className="topbar-title">{getSiteText(language).orders}</span>
             </div>
             <OrdersPage language={language} />
           </div>
@@ -396,7 +401,7 @@ function WorkspaceShell({
                   <line x1="3" y1="18" x2="21" y2="18" />
                 </svg>
               </button>
-              <span className="topbar-title">Cart</span>
+              <span className="topbar-title">{getSiteText(language).cart}</span>
             </div>
             <CartPage language={language} onCartChanged={setCartCount} />
           </div>

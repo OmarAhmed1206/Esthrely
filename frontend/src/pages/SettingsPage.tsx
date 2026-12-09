@@ -11,6 +11,7 @@ import {
   putProfile,
   submitAddressPin,
 } from "../api";
+import { getSiteText } from "../i18n";
 import type { Budget, Profile, User } from "../types";
 
 export interface UiPreferences {
@@ -562,9 +563,11 @@ export default function SettingsPage({
 
       {/* C. Personal Preferences */}
       <section className="card form-stack">
-        <h2 className="section-title">Personal Preferences</h2>
+        <h2 className="section-title">{getSiteText(profile.preferred_language).languageSection}</h2>
         <div className="field" style={{ maxWidth: "300px" }}>
-          <label htmlFor="settings-language">Preferred AI language</label>
+          <label htmlFor="settings-language">
+            {getSiteText(profile.preferred_language).preferredLangLabel}
+          </label>
           <select
             id="settings-language"
             className="select"
@@ -577,26 +580,25 @@ export default function SettingsPage({
             }
           >
             <option value="en">English (en)</option>
-            <option value="ar">Arabic (ar)</option>
+            <option value="ar">Arabic — مصري (ar)</option>
             <option value="fr">French (fr)</option>
             <option value="de">German (de)</option>
             <option value="ja">Japanese (ja)</option>
           </select>
         </div>
         <p className="muted" style={{ margin: 0, fontSize: "0.84rem" }}>
-          Sets the language used by the AI assistant for shopping explanations.
-          Interface labels remain in English.
+          {getSiteText(profile.preferred_language).languageHelper}
         </p>
         {profileSaved && (
           <div className="alert alert-success" role="status">
-            Preferred language saved.
+            {getSiteText(profile.preferred_language).languageSaved}
           </div>
         )}
       </section>
 
       {/* D. Appearance & Cursor Glow Controls */}
       <section className="card form-stack">
-        <h2 className="section-title">Appearance</h2>
+        <h2 className="section-title">{getSiteText(profile.preferred_language).themeSection}</h2>
         <div className="field" style={{ maxWidth: "280px" }}>
           <label htmlFor="settings-theme">Theme</label>
           <select

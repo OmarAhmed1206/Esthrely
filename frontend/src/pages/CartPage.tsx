@@ -10,7 +10,7 @@ import {
   isExternalHttpUrl,
   removeCartItem,
 } from "../api";
-import { formatLocalizedNumber, type PreferredLanguage } from "../i18n";
+import { formatLocalizedNumber, getSiteText, type PreferredLanguage } from "../i18n";
 import type { Cart, CartCheckoutResult, Profile } from "../types";
 
 interface CartPageProps {
@@ -117,6 +117,7 @@ export default function CartPage({
     return <p className="muted">Loading cart...</p>;
   }
 
+  const st = getSiteText(language);
   const paymentMethod = profile?.payment_method ?? "cash";
   const hasDeliveryDetails = Boolean(
     profile?.address_line?.trim() &&
@@ -136,9 +137,9 @@ export default function CartPage({
         }}
       >
         <div>
-          <h1 className="page-title">Shopping Cart</h1>
+          <h1 className="page-title">{st.cartTitle}</h1>
           <p className="muted" style={{ margin: "2px 0 0" }}>
-            Approved items grouped by store
+            {st.cartSubtitle}
           </p>
         </div>
         {cart && cart.total_items > 0 && (
@@ -159,14 +160,16 @@ export default function CartPage({
 
       {checkoutDone && (
         <section className="card alert alert-success form-stack" role="status">
-          <strong>Purchase completed!</strong>
+          <strong>{st.purchaseCompleted}</strong>
           <div>
-            Payment method:{" "}
+            {st.paymentMethod}:{" "}
             {checkoutDone.payment_method === "cash"
-              ? "Cash on Delivery"
-              : "Credit Card"}
+              ? st.cashOnDelivery
+              : st.creditCardFuture}
           </div>
-          <div>Delivering to: {checkoutDone.delivery_summary}</div>
+          <div>
+            {st.deliveringTo}: {checkoutDone.delivery_summary}
+          </div>
           <div className="tabular">
             Total: <strong>{formatMoney(checkoutDone.grand_total, language)}</strong>{" "}
             ({formatLocalizedNumber(checkoutDone.checked_out_count, language)} items)
@@ -177,11 +180,11 @@ export default function CartPage({
       {!cart || cart.groups.length === 0 ? (
         <div className="card form-stack">
           <p className="muted" style={{ margin: 0 }}>
-            Your cart is empty. Approve a product in chat to add it here.
+            {st.cartEmpty}
           </p>
           <div className="row-actions">
             <Link to="/" className="btn btn-primary btn-pill">
-              Back to Shopping
+              {st.backToShopping}
             </Link>
           </div>
         </div>
@@ -272,7 +275,7 @@ export default function CartPage({
                           onClick={() => void handleCheckoutItemFirst(item.id)}
                           style={{ padding: "4px 10px", fontSize: "0.78rem" }}
                         >
-                          Check out this product first
+                          {st.checkOutFirst}
                         </button>
                         <button
                           type="button"
@@ -281,7 +284,7 @@ export default function CartPage({
                           onClick={() => void handleRemove(item.id)}
                           style={{ padding: "4px 10px", fontSize: "0.8rem" }}
                         >
-                          Remove
+                          {st.remove}
                         </button>
                       </div>
                     </li>
@@ -395,7 +398,7 @@ export default function CartPage({
                 }
                 onClick={() => void handleCheckout()}
               >
-                {busy ? "Completing purchase..." : "Complete Purchase"}
+                {busy ? st.completingPurchase : st.completePurchase}
               </button>
             </div>
           </section>

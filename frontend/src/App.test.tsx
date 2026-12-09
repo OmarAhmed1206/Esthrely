@@ -505,7 +505,10 @@ describe("ShopWise AI Workspace App", () => {
     renderAt("/settings");
     expect(await screen.findByText("Set a budget before shopping")).toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText("Preferred AI language"), "ar");
+    await user.selectOptions(
+      screen.getByLabelText("Preferred AI & website language"),
+      "ar"
+    );
     expect(api.putProfile).toHaveBeenCalledWith("ar");
 
     await user.type(screen.getByLabelText("Amount (EGP)"), "2300.00");
