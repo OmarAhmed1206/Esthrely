@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import html
 import json
 import logging
@@ -294,8 +295,23 @@ _DDG_LITE_SNIPPET_RE = re.compile(
 )
 
 
+_SCRIPT_STYLE_RE = re.compile(
+    r"<script[^>]*>.*?</script>|<style[^>]*>.*?</style>|<svg[^>]*>.*?</svg>",
+    re.S | re.IGNORECASE,
+)
+_ASIN_RE = re.compile(r"\b(B0[A-Z0-9]{8})\b")
+_PRICENA_BTN_RE = re.compile(
+    r'data-productname="([^"]+)"[^>]*data-storename="([^"]*)"[^>]*data-src="([^"]+)"',
+    re.S,
+)
+_2B_ITEM_RE = re.compile(
+    r'<a[^>]*class="[^"]*product-item-link[^"]*"[^>]*href="([^"]+)"[^>]*>(.*?)</a>.*?data-price-amount="([0-9.]+)"',
+    re.S,
+)
+
+
 def _clean_html_text(raw: str) -> str:
-    return html.unescape(_TAG_RE.sub("", raw)).strip()
+    return re.sub(r"\s+", " ", html.unescape(_TAG_RE.sub(" ", raw))).strip()
 
 
 def _unwrap_search_url(raw_url: str) -> str:
@@ -309,23 +325,182 @@ def _unwrap_search_url(raw_url: str) -> str:
     return clean_url
 
 
+_BROWSER_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    ),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9,ar;q=0.8",
+}
+
+
+async def _fetch_pricena_results(query: str, limit: int = 5) -> list[dict[str, str]]:
+    q = query.strip()
+    if not q:
+        return []
+    is_ar = any("\u0600" <= ch <= "\u06FF" for ch in q)
+    lang_seg = "ar" if is_ar else "en"
+    results: list[dict[str, str]] = []
+    seen_urls: set[str] = set()
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(7.0, connect=4.0),
+            follow_redirects=True,
+            headers=_BROWSER_HEADERS,
+        ) as client:
+            resp = await client.get(
+                f"https://eg.pricena.com/{lang_seg}/search/",
+                params={"s": q},
+            )
+            if resp.status_code != 200:
+                return []
+            body = resp.text
+            for m in _PRICENA_BTN_RE.finditer(body):
+                pname = _clean_html_text(m.group(1))
+                sname = _clean_html_text(m.group(2)) or "Pricena Egypt"
+                slug = html.unescape(m.group(3)).strip().lstrip("/")
+                if not pname or not slug:
+                    continue
+                asin_m = _ASIN_RE.search(pname)
+                if asin_m and "amazon" in sname.lower():
+                    url = f"https://www.amazon.eg/dp/{asin_m.group(1)}"
+                    pname = _ASIN_RE.sub("", pname).strip(" -·")
+                else:
+                    url = f"https://eg.pricena.com/{lang_seg}/product/{slug}"
+                if url in seen_urls:
+                    continue
+                window_start = max(0, m.start() - 600)
+                window_txt = _clean_html_text(body[window_start : m.end() + 120])
+                price_dec = _parse_snippet_currency_price(window_txt)
+                price_hint = f"{price_dec:.2f} EGP" if price_dec else ""
+                seen_urls.add(url)
+                results.append(
+                    {
+                        "title": f"{pname} - {sname}",
+                        "url": url,
+                        "snippet": f"Store: {sname}. Product: {pname}. {price_hint} {window_txt[:180]}".strip(),
+                    }
+                )
+                if len(results) >= limit:
+                    break
+    except httpx.HTTPError as exc:
+        logger.warning("Pricena search failed (%s)", type(exc).__name__)
+    return results
+
+
+async def _fetch_spinneys_results(query: str, limit: int = 4) -> list[dict[str, str]]:
+    q = query.strip()
+    if not q:
+        return []
+    is_ar = any("\u0600" <= ch <= "\u06FF" for ch in q)
+    lang_seg = "ar" if is_ar else "en"
+    results: list[dict[str, str]] = []
+    seen_urls: set[str] = set()
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(7.0, connect=4.0),
+            follow_redirects=True,
+            headers=_BROWSER_HEADERS,
+        ) as client:
+            resp = await client.get(
+                f"https://spinneys-egypt.com/{lang_seg}/search",
+                params={"q": q},
+            )
+            if resp.status_code != 200:
+                return []
+            cleaned = _SCRIPT_STYLE_RE.sub(" ", resp.text)
+            link_re = re.compile(
+                r'<a[^>]*href="((?:https://spinneys-egypt\.com)?/(?:ar|en)/product[s]?/[^"?#]+)"[^>]*>',
+                re.IGNORECASE,
+            )
+            for m in link_re.finditer(cleaned):
+                rel = html.unescape(m.group(1)).strip()
+                url = rel if rel.startswith("http") else f"https://spinneys-egypt.com{rel}"
+                if url in seen_urls:
+                    continue
+                ctx = _clean_html_text(cleaned[m.end() : m.end() + 900])
+                price_dec = _parse_snippet_currency_price(ctx)
+                if price_dec is None or price_dec < _MIN_VALID_EGP_PRICE:
+                    continue
+                price_match = re.search(
+                    r"(?:[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?\s*(?:egp|l\.e\.?|ج\.م\.?|جنيه)|(?:egp|l\.e\.?|ج\.م\.?|جنيه)\s*[0-9]+)",
+                    ctx,
+                    re.IGNORECASE,
+                )
+                title_part = ctx[: price_match.start()].strip() if price_match else ""
+                if len(title_part) < 2 or title_part.startswith("<"):
+                    continue
+                title_clean = title_part[:110].strip(" -·|")
+                seen_urls.add(url)
+                results.append(
+                    {
+                        "title": f"{title_clean} - Spinneys Egypt",
+                        "url": url,
+                        "snippet": f"Store: Spinneys Egypt. Product: {title_clean}. Price: {price_dec:.2f} EGP. {ctx[:140]}",
+                    }
+                )
+                if len(results) >= limit:
+                    break
+    except httpx.HTTPError as exc:
+        logger.warning("Spinneys search failed (%s)", type(exc).__name__)
+    return results
+
+
+async def _fetch_2b_results(query: str, limit: int = 4) -> list[dict[str, str]]:
+    q = query.strip()
+    if not q:
+        return []
+    is_ar = any("\u0600" <= ch <= "\u06FF" for ch in q)
+    lang_seg = "ar" if is_ar else "en"
+    results: list[dict[str, str]] = []
+    seen_urls: set[str] = set()
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(7.0, connect=4.0),
+            follow_redirects=True,
+            headers=_BROWSER_HEADERS,
+        ) as client:
+            resp = await client.get(
+                f"https://2b.com.eg/{lang_seg}/catalogsearch/result/",
+                params={"q": q},
+            )
+            if resp.status_code != 200:
+                return []
+            for url_raw, title_raw, price_raw in _2B_ITEM_RE.findall(resp.text):
+                url = html.unescape(url_raw).strip()
+                title = _clean_html_text(title_raw)
+                price_dec = _parse_egp_decimal(price_raw)
+                if not url.startswith("http") or url in seen_urls or not title or not price_dec:
+                    continue
+                seen_urls.add(url)
+                results.append(
+                    {
+                        "title": f"{title} - 2B Egypt",
+                        "url": url,
+                        "snippet": f"Store: 2B Egypt. Product: {title}. Price: {price_dec:.2f} EGP.",
+                    }
+                )
+                if len(results) >= limit:
+                    break
+    except httpx.HTTPError as exc:
+        logger.warning("2B Egypt search failed (%s)", type(exc).__name__)
+    return results
+
+
 async def _fetch_ddg_results(query: str, limit: int = 8) -> list[dict[str, str]]:
-    ua_headers = {
-        "User-Agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-        ),
-        "Accept-Language": "en-US,en;q=0.9,ar;q=0.8",
-    }
     results: list[dict[str, str]] = []
     seen_urls: set[str] = set()
 
     try:
-        async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(4.5, connect=2.5),
+            follow_redirects=True,
+        ) as client:
             resp = await client.post(
                 "https://html.duckduckgo.com/html/",
                 data={"q": query},
-                headers=ua_headers,
+                headers=_BROWSER_HEADERS,
             )
             if resp.status_code == 200:
                 body = resp.text
@@ -346,43 +521,12 @@ async def _fetch_ddg_results(query: str, limit: int = 8) -> list[dict[str, str]]
                     )
                     if len(results) >= limit:
                         return results
+    except httpx.ConnectTimeout:
+        logger.warning("DuckDuckGo HTML search failed (ConnectTimeout)")
+        return []
     except httpx.HTTPError as exc:
         logger.warning("DuckDuckGo HTML search failed (%s)", type(exc).__name__)
-
-    if results:
-        return results
-
-    # Secondary fallback: DuckDuckGo Lite HTML endpoint for cloud server IPs
-    try:
-        async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
-            resp = await client.post(
-                "https://lite.duckduckgo.com/lite/",
-                data={"q": query},
-                headers=ua_headers,
-            )
-            if resp.status_code == 200:
-                body = resp.text
-                lite_matches = _DDG_LITE_LINK_RE.findall(body)
-                lite_snippets = _DDG_LITE_SNIPPET_RE.findall(body)
-                for idx, groups in enumerate(lite_matches):
-                    url = groups[0] or groups[2]
-                    title_html = groups[1] or groups[3]
-                    clean_url = _unwrap_search_url(url)
-                    if not clean_url.startswith(("http://", "https://")) or clean_url in seen_urls:
-                        continue
-                    seen_urls.add(clean_url)
-                    snippet_html = lite_snippets[idx] if idx < len(lite_snippets) else ""
-                    results.append(
-                        {
-                            "title": _clean_html_text(title_html),
-                            "url": clean_url,
-                            "snippet": _clean_html_text(snippet_html),
-                        }
-                    )
-                    if len(results) >= limit:
-                        break
-    except httpx.HTTPError as exc:
-        logger.warning("DuckDuckGo Lite search failed (%s)", type(exc).__name__)
+        return []
 
     return results
 
@@ -410,7 +554,8 @@ async def _extract_web_offers_with_llm(
     prompt = json.dumps(
         {
             "task": (
-                "Extract up to 5 legitimate, real purchasable product offers from these live web search results. "
+                "Extract up to 5 legitimate, real purchasable product offers from these live web search results that ACTUALLY MATCH the requested product. "
+                "STRICT RELEVANCE: ONLY include products that ARE the exact item requested in 'query' (e.g. if query is tomatoes/طماطم, ONLY include actual tomatoes — NEVER include kitchen scales, charcoal, colanders, or unrelated items that merely share a unit word like 'kg' or 'كيلو'). "
                 "ONLY include direct online store/retailer PRODUCT pages (skip Wikipedia, blogs, recipes, social media, news, homepages, or generic search pages). "
                 "Each item MUST keep the exact direct product 'url' from search_results (never invent URLs). "
                 "Provide price_egp as a realistic Egyptian retail price in EGP (>= 5.00 EGP; convert USD/EUR if needed, or estimate realistic EGP retail price if snippet omits price). "
@@ -444,13 +589,64 @@ async def _extract_web_offers_with_llm(
         return []
 
 
+_AR_UNIT_PREFIX_RE = re.compile(
+    r"^\s*(?:[0-9٠-٩]+\s*)?(?:كيلو|نصف\s+كيلو|نص\s+كيلو|جرام|جم|لتر|علبة|زجاجة|كيس|باكو)\s+",
+    re.IGNORECASE,
+)
+
+
+async def _gather_multi_source_results(
+    intent: Any, q: str, brand: str | None
+) -> list[dict[str, str]]:
+    raw_search_text = (getattr(intent, "search_text", None) or q).strip()
+    core_ar_noun = _AR_UNIT_PREFIX_RE.sub("", raw_search_text).strip()
+    prod_type = (getattr(intent, "product_type", None) or "").replace("_", " ").strip()
+    category = (getattr(intent, "category", None) or "").lower()
+    en_query = f"{brand} {prod_type}".strip() if brand and prod_type else prod_type
+
+    spinneys_q = core_ar_noun or raw_search_text
+    if category in ("food", "grocery", "groceries", "supermarket", "drinks"):
+        tasks = [
+            _fetch_spinneys_results(spinneys_q, limit=5),
+            _fetch_spinneys_results(en_query, limit=4) if en_query else _fetch_spinneys_results(raw_search_text, limit=2),
+            _fetch_pricena_results(spinneys_q, limit=4),
+            _fetch_ddg_results(f"{q} official store price EGP", limit=5),
+        ]
+    else:
+        tasks = [
+            _fetch_pricena_results(raw_search_text, limit=5),
+            _fetch_2b_results(raw_search_text, limit=4),
+            _fetch_spinneys_results(spinneys_q, limit=4),
+            _fetch_ddg_results(f"{q} official store price EGP", limit=5),
+        ]
+        if en_query and en_query.lower() != raw_search_text.lower() and en_query not in ("general product", "product"):
+            tasks.append(_fetch_pricena_results(en_query, limit=4))
+            tasks.append(_fetch_2b_results(en_query, limit=4))
+            tasks.append(_fetch_spinneys_results(en_query, limit=3))
+
+    batches = [b for b in await asyncio.gather(*tasks, return_exceptions=True) if isinstance(b, list) and b]
+    merged: list[dict[str, str]] = []
+    seen: set[str] = set()
+    # Round-robin interleave across store sources so no single aggregator crowds out direct stores
+    max_len = max((len(b) for b in batches), default=0)
+    for idx in range(max_len):
+        for batch in batches:
+            if idx >= len(batch):
+                continue
+            item = batch[idx]
+            url = item.get("url", "")
+            if url and url not in seen:
+                seen.add(url)
+                merged.append(item)
+                if len(merged) >= 14:
+                    return merged
+    return merged
+
+
 async def _search_web(intent: Any, brand: str | None) -> list[OfferRow]:
     q = _build_query(intent, brand)
-    used_query = f"{q} official store price EGP"
-    search_results = await _fetch_ddg_results(used_query, limit=8)
-    if not search_results:
-        used_query = q
-        search_results = await _fetch_ddg_results(used_query, limit=8)
+    used_query = (getattr(intent, "search_text", None) or q).strip()
+    search_results = await _gather_multi_source_results(intent, q, brand)
     if not search_results:
         return []
 
