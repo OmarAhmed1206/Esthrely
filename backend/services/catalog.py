@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import html
 import json
+import logging
 import os
 import re
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 from uuid import NAMESPACE_URL, uuid5
 
 import httpx
@@ -18,6 +19,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.config import get_settings
 from database import repositories as repo
 from database.repositories import OfferRow
+
+logger = logging.getLogger("shopwise.catalog")
 
 _NUM_RE = re.compile(r"([0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?)")
 _MIN_VALID_EGP_PRICE = Decimal("5.00")
@@ -120,22 +123,28 @@ def _build_query(intent: Any, brand: str | None) -> str:
 async def _search_serpapi(intent: Any, brand: str | None) -> list[OfferRow]:
     settings = get_settings()
     if not settings.serpapi_api_key:
-        raise RuntimeError("SERPAPI_API_KEY is required when CATALOG_PROVIDER=serpapi")
+        logger.warning("SERPAPI_API_KEY missing; falling back to web search")
+        return await _search_web(intent, brand)
 
     q = _build_query(intent, brand)
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        resp = await client.get(
-            "https://serpapi.com/search.json",
-            params={
-                "engine": "google_shopping",
-                "q": q,
-                "gl": "eg",
-                "hl": "en",
-                "api_key": settings.serpapi_api_key,
-            },
-        )
-        resp.raise_for_status()
-        data = resp.json()
+    used_query = q
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(
+                "https://serpapi.com/search.json",
+                params={
+                    "engine": "google_shopping",
+                    "q": q,
+                    "gl": "eg",
+                    "hl": "en",
+                    "api_key": settings.serpapi_api_key,
+                },
+            )
+            resp.raise_for_status()
+            data = resp.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("SerpAPI request failed (%s); falling back to web search", type(exc).__name__)
+        return await _search_web(intent, brand)
 
     now = datetime.now(UTC)
     req_attrs = dict(getattr(intent, "required_attributes", {}) or {})
@@ -187,20 +196,26 @@ async def _search_serpapi(intent: Any, brand: str | None) -> list[OfferRow]:
 async def _search_rapidapi(intent: Any, brand: str | None) -> list[OfferRow]:
     settings = get_settings()
     if not settings.rapidapi_key:
-        raise RuntimeError("RAPIDAPI_KEY is required when CATALOG_PROVIDER=rapidapi")
+        logger.warning("RAPIDAPI_KEY missing; falling back to web search")
+        return await _search_web(intent, brand)
 
     q = _build_query(intent, brand)
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        resp = await client.get(
-            f"https://{settings.rapidapi_host}/search",
-            headers={
-                "X-RapidAPI-Key": settings.rapidapi_key,
-                "X-RapidAPI-Host": settings.rapidapi_host,
-            },
-            params={"q": q, "country": "eg", "language": "en", "limit": "15"},
-        )
-        resp.raise_for_status()
-        payload = resp.json()
+    used_query = q
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(
+                f"https://{settings.rapidapi_host}/search",
+                headers={
+                    "X-RapidAPI-Key": settings.rapidapi_key,
+                    "X-RapidAPI-Host": settings.rapidapi_host,
+                },
+                params={"q": q, "country": "eg", "language": "en", "limit": "15"},
+            )
+            resp.raise_for_status()
+            payload = resp.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("RapidAPI request failed (%s); falling back to web search", type(exc).__name__)
+        return await _search_web(intent, brand)
 
     raw_data = payload.get("data", {})
     items = raw_data.get("products", []) if isinstance(raw_data, dict) else raw_data
@@ -268,44 +283,107 @@ _DDG_SNIPPET_RE = re.compile(
 _TAG_RE = re.compile(r"<[^>]+>")
 
 
+_DDG_LITE_LINK_RE = re.compile(
+    r'<a[^>]*href="([^"]+)"[^>]*class=[\'"]result-link[\'"][^>]*>(.*?)</a>|'
+    r'<a[^>]*class=[\'"]result-link[\'"][^>]*href="([^"]+)"[^>]*>(.*?)</a>',
+    re.S,
+)
+_DDG_LITE_SNIPPET_RE = re.compile(
+    r'<td[^>]*class=[\'"]result-snippet[\'"][^>]*>(.*?)</td>',
+    re.S,
+)
+
+
 def _clean_html_text(raw: str) -> str:
     return html.unescape(_TAG_RE.sub("", raw)).strip()
 
 
-async def _fetch_ddg_results(query: str, limit: int = 8) -> list[dict[str, str]]:
-    async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
-        resp = await client.post(
-            "https://html.duckduckgo.com/html/",
-            data={"q": query},
-            headers={
-                "User-Agent": (
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-                )
-            },
-        )
-        resp.raise_for_status()
-        body = resp.text
+def _unwrap_search_url(raw_url: str) -> str:
+    clean_url = html.unescape(raw_url).strip()
+    if clean_url.startswith("//"):
+        clean_url = f"https:{clean_url}"
+    if "duckduckgo.com/l/" in clean_url and "uddg=" in clean_url:
+        uddg = parse_qs(urlparse(clean_url).query).get("uddg", [""])[0]
+        if uddg:
+            clean_url = unquote(uddg).strip()
+    return clean_url
 
-    links = _DDG_LINK_RE.findall(body)
-    snippets = _DDG_SNIPPET_RE.findall(body)
+
+async def _fetch_ddg_results(query: str, limit: int = 8) -> list[dict[str, str]]:
+    ua_headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        ),
+        "Accept-Language": "en-US,en;q=0.9,ar;q=0.8",
+    }
     results: list[dict[str, str]] = []
     seen_urls: set[str] = set()
-    for idx, (url, title_html) in enumerate(links):
-        clean_url = html.unescape(url).strip()
-        if not clean_url.startswith(("http://", "https://")) or clean_url in seen_urls:
-            continue
-        seen_urls.add(clean_url)
-        snippet_html = snippets[idx] if idx < len(snippets) else ""
-        results.append(
-            {
-                "title": _clean_html_text(title_html),
-                "url": clean_url,
-                "snippet": _clean_html_text(snippet_html),
-            }
-        )
-        if len(results) >= limit:
-            break
+
+    try:
+        async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
+            resp = await client.post(
+                "https://html.duckduckgo.com/html/",
+                data={"q": query},
+                headers=ua_headers,
+            )
+            if resp.status_code == 200:
+                body = resp.text
+                links = _DDG_LINK_RE.findall(body)
+                snippets = _DDG_SNIPPET_RE.findall(body)
+                for idx, (url, title_html) in enumerate(links):
+                    clean_url = _unwrap_search_url(url)
+                    if not clean_url.startswith(("http://", "https://")) or clean_url in seen_urls:
+                        continue
+                    seen_urls.add(clean_url)
+                    snippet_html = snippets[idx] if idx < len(snippets) else ""
+                    results.append(
+                        {
+                            "title": _clean_html_text(title_html),
+                            "url": clean_url,
+                            "snippet": _clean_html_text(snippet_html),
+                        }
+                    )
+                    if len(results) >= limit:
+                        return results
+    except httpx.HTTPError as exc:
+        logger.warning("DuckDuckGo HTML search failed (%s)", type(exc).__name__)
+
+    if results:
+        return results
+
+    # Secondary fallback: DuckDuckGo Lite HTML endpoint for cloud server IPs
+    try:
+        async with httpx.AsyncClient(timeout=12.0, follow_redirects=True) as client:
+            resp = await client.post(
+                "https://lite.duckduckgo.com/lite/",
+                data={"q": query},
+                headers=ua_headers,
+            )
+            if resp.status_code == 200:
+                body = resp.text
+                lite_matches = _DDG_LITE_LINK_RE.findall(body)
+                lite_snippets = _DDG_LITE_SNIPPET_RE.findall(body)
+                for idx, groups in enumerate(lite_matches):
+                    url = groups[0] or groups[2]
+                    title_html = groups[1] or groups[3]
+                    clean_url = _unwrap_search_url(url)
+                    if not clean_url.startswith(("http://", "https://")) or clean_url in seen_urls:
+                        continue
+                    seen_urls.add(clean_url)
+                    snippet_html = lite_snippets[idx] if idx < len(lite_snippets) else ""
+                    results.append(
+                        {
+                            "title": _clean_html_text(title_html),
+                            "url": clean_url,
+                            "snippet": _clean_html_text(snippet_html),
+                        }
+                    )
+                    if len(results) >= limit:
+                        break
+    except httpx.HTTPError as exc:
+        logger.warning("DuckDuckGo Lite search failed (%s)", type(exc).__name__)
+
     return results
 
 
@@ -488,13 +566,22 @@ async def find_candidates(
 
     product_type = getattr(intent, "product_type", None) or "running_shoe"
     excluded = dict(getattr(intent, "excluded_attributes", {}) or {})
-    return await repo.search_offers(
+    seeded = await repo.search_offers(
         session,
         product_type=product_type,
         required_attributes=req,
         brand=effective_brand,
         excluded_attributes=excluded,
     )
+    settings = get_settings()
+    if (
+        not seeded
+        and settings.allow_any_category
+        and not settings.ai_mock_mode
+        and os.environ.get("GEMINI_API_KEY", "").strip()
+    ):
+        return await _search_web(intent, effective_brand)
+    return seeded
 
 
 def offer_to_dict(

@@ -426,7 +426,18 @@ async def load_approved_memories(state: ShoppingState) -> tuple[dict[str, Any], 
 @traced("apply_memory_defaults", "Applying your saved preferences")
 async def apply_memory_defaults(state: ShoppingState) -> tuple[dict[str, Any], str]:
     approved = state.get("approved_memories", [])
-    updated_intent = await ai_service.apply_memories(state["intent"], approved)
+    if not approved:
+        return (
+            {"intent": state["intent"], "applied_memory_ids": []},
+            "Applied 0 saved preferences",
+        )
+    try:
+        updated_intent = await ai_service.apply_memories(state["intent"], approved)
+    except AIServiceError:
+        return (
+            {"intent": state["intent"], "applied_memory_ids": []},
+            "Applied 0 saved preferences",
+        )
     valid_ids = memory_service.validate_applied_ids(
         list(getattr(updated_intent, "applied_memory_ids", []) or []),
         approved,

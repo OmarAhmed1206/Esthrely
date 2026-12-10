@@ -58,7 +58,24 @@ def _smart_conversation_title(message: str) -> str:
     cleaned = message.strip()
     low = cleaned.lower().rstrip("!.؟?، ")
     is_ar = any("\u0600" <= ch <= "\u06FF" for ch in cleaned)
-    if _INTRO_TITLE_RE.search(cleaned):
+    has_shop_verb = any(
+        w in low
+        for w in (
+            "buy",
+            "find",
+            "search",
+            "shop",
+            "تشتري",
+            "اشتري",
+            "هات",
+            "دور",
+            "ابحث",
+            "عايز",
+            "عاوز",
+            "محتاج",
+        )
+    )
+    if _INTRO_TITLE_RE.search(cleaned) and not has_shop_verb:
         return "تعريف عن النفس" if is_ar else "Introduction"
     if _ADDRESS_TITLE_RE.search(cleaned) and not any(
         w in low for w in ("buy", "find", "search", "اشتري", "دور", "هات")
@@ -97,6 +114,7 @@ async def start_request(
 ) -> ShoppingRequestAccepted:
     settings = get_settings()
     allow_any = settings.allow_any_category or settings.catalog_provider in (
+        "web",
         "serpapi",
         "rapidapi",
     )

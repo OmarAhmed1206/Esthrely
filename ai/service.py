@@ -256,8 +256,38 @@ _PIN_RE = re.compile(
     r"(?:\bpin\b|البين|الرقم\s+السري|باسورد\s+العنوان)\s*(?:is|=|:|هو)?\s*([A-Za-z0-9]{4,20})",
     re.IGNORECASE,
 )
+_NON_NAME_WORDS = frozenset(
+    {
+        "looking",
+        "shopping",
+        "buying",
+        "searching",
+        "trying",
+        "wanting",
+        "needing",
+        "asking",
+        "here",
+        "ready",
+        "عايز",
+        "عايزك",
+        "عاوز",
+        "عاوزك",
+        "محتاج",
+        "محتاجك",
+        "بدور",
+        "بشتري",
+        "هشتري",
+        "هاشتري",
+        "بسأل",
+        "عايزة",
+        "عاوزة",
+        "محتاجة",
+    }
+)
+
+
 _NAME_RE = re.compile(
-    r"(?:\b(?:my\s+name\s+is|i\s+am|i'm)\s+([A-Za-z][A-Za-z\s]{1,30})|(?:اسمي|أنا|انا)\s+([\u0621-\u064A]{2,25}))",
+    r"(?:\b(?:my\s+name\s+is|i\s+am|i'm)\s+([A-Za-z]{2,25})|(?:اسمي|أنا|انا)\s+([\u0621-\u064A]{2,25}))",
     re.IGNORECASE,
 )
 
@@ -301,12 +331,34 @@ def _merge_settings_action(raw_sa: Any, message: str) -> dict[str, Any] | None:
     if pin_m and not sa.get("address_pin"):
         sa["address_pin"] = pin_m.group(1).strip()
 
-    # Name extraction (only if no shopping keywords)
+    # Name extraction (only if no shopping action verbs)
+    has_shop_verb = any(
+        w in low
+        for w in (
+            "buy",
+            "find",
+            "search",
+            "shop",
+            "get me",
+            "show me",
+            "تشتري",
+            "اشتري",
+            "هات",
+            "دور",
+            "ابحث",
+            "عايزك",
+            "عاوزك",
+        )
+    )
     name_m = _NAME_RE.search(message)
-    if name_m and not sa.get("full_name"):
+    if name_m and not has_shop_verb and not sa.get("full_name"):
         candidate_name = (name_m.group(1) or name_m.group(2) or "").strip()
-        if candidate_name and candidate_name.lower() not in ("looking", "shopping", "buying", "عايز", "محتاج"):
+        if candidate_name and candidate_name.lower() not in _NON_NAME_WORDS:
             sa["full_name"] = candidate_name
+    elif sa.get("full_name") and (
+        has_shop_verb or str(sa["full_name"]).strip().lower() in _NON_NAME_WORDS
+    ):
+        sa.pop("full_name", None)
 
     cleaned = {k: v for k, v in sa.items() if v is not None}
     return cleaned or None
