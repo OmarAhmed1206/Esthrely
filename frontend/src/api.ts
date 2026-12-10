@@ -33,7 +33,8 @@ const TERMINAL_STATUSES: ReadonlySet<RequestStatus> = new Set([
 ]);
 
 function getBaseUrl(): string {
-  return import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api/v1";
+  const raw = (import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api/v1").trim().replace(/\/+$/, "");
+  return raw.endsWith("/api/v1") ? raw : `${raw}/api/v1`;
 }
 
 export function getToken(): string | null {
