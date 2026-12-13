@@ -12,8 +12,9 @@ import {
   Navigate,
   Route,
   Routes,
+  useLocation,
+  useMatch,
   useNavigate,
-  useParams,
 } from "react-router-dom";
 import {
   clearToken,
@@ -187,12 +188,13 @@ function AmbientBackdrop() {
 function WorkspaceShell({
   view,
   forceDraft = false,
+  conversationId,
 }: {
   view: "shopping" | "settings" | "orders" | "cart";
   forceDraft?: boolean;
+  conversationId?: string;
 }) {
   const navigate = useNavigate();
-  const { conversationId } = useParams<{ conversationId?: string }>();
 
   const [user, setUser] = useState<User | null>(null);
   const [budget, setBudget] = useState<Budget | null>(null);
@@ -411,6 +413,40 @@ function WorkspaceShell({
   );
 }
 
+function WorkspaceRouter() {
+  const location = useLocation();
+  const convMatch = useMatch("/shopping/:conversationId");
+  const path = location.pathname;
+
+  if (path === "/memory") {
+    return <Navigate to="/" replace />;
+  }
+  if (path === "/settings") {
+    return <WorkspaceShell view="settings" />;
+  }
+  if (path === "/orders") {
+    return <WorkspaceShell view="orders" />;
+  }
+  if (path === "/cart") {
+    return <WorkspaceShell view="cart" />;
+  }
+  if (path === "/shopping") {
+    return <WorkspaceShell view="shopping" forceDraft />;
+  }
+  if (convMatch?.params.conversationId) {
+    return (
+      <WorkspaceShell
+        view="shopping"
+        conversationId={convMatch.params.conversationId}
+      />
+    );
+  }
+  if (path === "/") {
+    return <WorkspaceShell view="shopping" />;
+  }
+  return <Navigate to="/" replace />;
+}
+
 export function AppRoutes() {
   const navigate = useNavigate();
 
@@ -431,20 +467,7 @@ export function AppRoutes() {
       <AmbientBackdrop />
       <Routes>
         <Route path="/login" element={<LoginPage />} />
-        <Route path="/" element={<WorkspaceShell view="shopping" />} />
-        <Route
-          path="/shopping"
-          element={<WorkspaceShell view="shopping" forceDraft />}
-        />
-        <Route
-          path="/shopping/:conversationId"
-          element={<WorkspaceShell view="shopping" />}
-        />
-        <Route path="/settings" element={<WorkspaceShell view="settings" />} />
-        <Route path="/orders" element={<WorkspaceShell view="orders" />} />
-        <Route path="/cart" element={<WorkspaceShell view="cart" />} />
-        <Route path="/memory" element={<Navigate to="/" replace />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<WorkspaceRouter />} />
       </Routes>
     </>
   );
