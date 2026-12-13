@@ -342,6 +342,7 @@ export interface SiteText {
   viewCart: string;
   specsLabel: string;
   searchLabel: string;
+  loadingConversation: string;
 }
 
 const EN_SITE_TEXT: SiteText = {
@@ -413,6 +414,7 @@ const EN_SITE_TEXT: SiteText = {
   viewCart: "View Cart",
   specsLabel: "Specs",
   searchLabel: "Search",
+  loadingConversation: "Loading conversation...",
 };
 
 const AR_EG_SITE_TEXT: Partial<SiteText> = {
@@ -484,6 +486,7 @@ const AR_EG_SITE_TEXT: Partial<SiteText> = {
   viewCart: "شوف السلة",
   specsLabel: "المواصفات",
   searchLabel: "البحث",
+  loadingConversation: "بنحمّل المحادثة...",
 };
 
 const FR_SITE_TEXT: Partial<SiteText> = {
@@ -555,6 +558,7 @@ const FR_SITE_TEXT: Partial<SiteText> = {
   viewCart: "Voir le panier",
   specsLabel: "Caractéristiques",
   searchLabel: "Recherche",
+  loadingConversation: "Chargement de la conversation...",
 };
 
 const DE_SITE_TEXT: Partial<SiteText> = {
@@ -626,6 +630,7 @@ const DE_SITE_TEXT: Partial<SiteText> = {
   viewCart: "Warenkorb ansehen",
   specsLabel: "Spezifikationen",
   searchLabel: "Suche",
+  loadingConversation: "Unterhaltung wird geladen...",
 };
 
 const JA_SITE_TEXT: Partial<SiteText> = {
@@ -697,6 +702,7 @@ const JA_SITE_TEXT: Partial<SiteText> = {
   viewCart: "カートを見る",
   specsLabel: "仕様",
   searchLabel: "検索",
+  loadingConversation: "会話を読み込み中...",
 };
 
 const SITE_TEXT_BY_LANG: Record<PreferredLanguage, Partial<SiteText>> = {

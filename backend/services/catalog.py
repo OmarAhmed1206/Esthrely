@@ -58,6 +58,43 @@ _NON_RETAIL_HOSTS = frozenset(
 _GENERIC_LISTING_PATHS = ("/s", "/search", "/catalogsearch", "/shop", "/products", "/categories")
 
 
+_HIGH_VALUE_KEYWORDS = frozenset(
+    {
+        "tv", "television", "oled", "qled", "laptop", "macbook", "notebook",
+        "iphone", "smartphone", "ipad", "tablet", "playstation", "ps5", "xbox",
+        "monitor", "refrigerator", "fridge", "washing_machine", "air_conditioner",
+        "تلفزيون", "شاشة", "لابتوب", "موبايل", "ايفون", "ثلاجة", "غسالة", "تكييف",
+    }
+)
+_ACCESSORY_KEYWORDS = frozenset(
+    {
+        "case", "cover", "screen protector", "tempered glass", "cable", "charger",
+        "adapter", "remote", "wall mount", "stand", "sticker", "skin", "sleeve",
+        "جراب", "اسكرينة", "كابل", "شاحن", "ريموت", "حامل", "ستيكر",
+    }
+)
+
+
+def _is_legitimate_offer(title: str, price: Decimal, url: str, intent: Any) -> bool:
+    if price < _MIN_VALID_EGP_PRICE:
+        return False
+    if url and not _is_retail_url(url):
+        return False
+    prod_type = str(getattr(intent, "product_type", "") or "").lower()
+    search_txt = str(getattr(intent, "search_text", "") or "").lower()
+    combined_q = f"{prod_type} {search_txt}"
+    title_low = (title or "").lower()
+
+    is_high_value = any(k in combined_q for k in _HIGH_VALUE_KEYWORDS)
+    if is_high_value:
+        if price < Decimal("500.00"):
+            return False
+        user_wants_accessory = any(k in combined_q for k in _ACCESSORY_KEYWORDS)
+        if not user_wants_accessory and any(k in title_low for k in _ACCESSORY_KEYWORDS):
+            return False
+    return True
+
+
 def _is_retail_url(url: str) -> bool:
     parsed = urlparse(url)
     host = (parsed.netloc or "").lower().removeprefix("www.")
@@ -129,6 +166,8 @@ async def _search_serpapi(intent: Any, brand: str | None) -> list[OfferRow]:
 
     q = _build_query(intent, brand)
     used_query = q
+    lang = "ar" if getattr(intent, "language", "en") == "ar" else "en"
+    data: dict[str, Any] = {}
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.get(
@@ -137,25 +176,28 @@ async def _search_serpapi(intent: Any, brand: str | None) -> list[OfferRow]:
                     "engine": "google_shopping",
                     "q": q,
                     "gl": "eg",
-                    "hl": "en",
+                    "hl": lang,
                     "api_key": settings.serpapi_api_key,
                 },
             )
             resp.raise_for_status()
             data = resp.json()
     except (httpx.HTTPError, ValueError) as exc:
-        logger.warning("SerpAPI request failed (%s); falling back to web search", type(exc).__name__)
-        return await _search_web(intent, brand)
+        logger.warning("SerpAPI google_shopping failed (%s)", type(exc).__name__)
 
     now = datetime.now(UTC)
     req_attrs = dict(getattr(intent, "required_attributes", {}) or {})
-    category = getattr(intent, "category", None) or "footwear"
-    product_type = getattr(intent, "product_type", None) or "running_shoe"
+    category = getattr(intent, "category", None) or "general"
+    product_type = getattr(intent, "product_type", None) or "product"
     rows: list[OfferRow] = []
 
     for item in data.get("shopping_results", []):
         price = _parse_egp_decimal(item.get("extracted_price") or item.get("price"))
         if price is None:
+            continue
+        url = str(item.get("link") or item.get("product_link") or "").strip()
+        title = str(item.get("title") or "Product").strip()
+        if not _is_legitimate_offer(title, price, url, intent):
             continue
         delivery_raw = item.get("delivery") or item.get("shipping") or ""
         delivery_fee = (
@@ -163,15 +205,18 @@ async def _search_serpapi(intent: Any, brand: str | None) -> list[OfferRow]:
             if not delivery_raw or "free" in str(delivery_raw).lower()
             else (_parse_egp_decimal(delivery_raw) or Decimal("0.00"))
         )
-        url = str(item.get("link") or item.get("product_link") or "")
-        seed_key = str(item.get("product_id") or url or item.get("title") or "")
+        seed_key = str(item.get("product_id") or url or title)
         oid = uuid5(NAMESPACE_URL, f"serpapi:{seed_key}")
-        store_name = str(item.get("source") or "Google Shopping")
+        store_name = str(item.get("source") or "Online Store").strip()
+        variant = dict(req_attrs)
+        extensions = item.get("extensions")
+        if isinstance(extensions, list) and extensions:
+            variant["highlights"] = ", ".join(str(x) for x in extensions[:4] if x)
         rows.append(
             OfferRow(
                 offer_id=oid,
                 product_id=uuid5(NAMESPACE_URL, f"serpapi:prod:{seed_key}"),
-                product_name=str(item.get("title") or "Product"),
+                product_name=title,
                 brand=brand or str(item.get("brand") or store_name),
                 category=category,
                 product_type=product_type,
@@ -182,7 +227,7 @@ async def _search_serpapi(intent: Any, brand: str | None) -> list[OfferRow]:
                 currency="EGP",
                 delivery_fee=delivery_fee,
                 stock_status="in_stock",
-                variant=req_attrs,
+                variant=variant,
                 product_url=url,
                 checked_at=now,
                 offer_active=True,
@@ -191,7 +236,48 @@ async def _search_serpapi(intent: Any, brand: str | None) -> list[OfferRow]:
                 search_query=used_query,
             )
         )
-    return rows
+
+    if len(rows) >= 3:
+        return rows
+
+    # Secondary SerpAPI organic Google search across all web stores if shopping_results is sparse
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            org_resp = await client.get(
+                "https://serpapi.com/search.json",
+                params={
+                    "engine": "google",
+                    "q": f"{q} price EGP",
+                    "gl": "eg",
+                    "hl": lang,
+                    "num": "10",
+                    "api_key": settings.serpapi_api_key,
+                },
+            )
+            org_resp.raise_for_status()
+            org_data = org_resp.json()
+            organic = [
+                {
+                    "title": str(r.get("title") or ""),
+                    "url": str(r.get("link") or ""),
+                    "snippet": str(r.get("snippet") or ""),
+                }
+                for r in org_data.get("organic_results", [])
+                if r.get("link")
+            ]
+            if organic:
+                org_rows = await _rows_from_search_results(
+                    intent, q, f"{q} price EGP", brand, organic
+                )
+                seen_urls = {r.product_url for r in rows}
+                for r in org_rows:
+                    if r.product_url not in seen_urls:
+                        seen_urls.add(r.product_url)
+                        rows.append(r)
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("SerpAPI organic fallback failed (%s)", type(exc).__name__)
+
+    return rows or await _search_web(intent, brand)
 
 
 async def _search_rapidapi(intent: Any, brand: str | None) -> list[OfferRow]:
@@ -335,159 +421,6 @@ _BROWSER_HEADERS = {
 }
 
 
-async def _fetch_pricena_results(query: str, limit: int = 5) -> list[dict[str, str]]:
-    q = query.strip()
-    if not q:
-        return []
-    is_ar = any("\u0600" <= ch <= "\u06FF" for ch in q)
-    lang_seg = "ar" if is_ar else "en"
-    results: list[dict[str, str]] = []
-    seen_urls: set[str] = set()
-    try:
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(7.0, connect=4.0),
-            follow_redirects=True,
-            headers=_BROWSER_HEADERS,
-        ) as client:
-            resp = await client.get(
-                f"https://eg.pricena.com/{lang_seg}/search/",
-                params={"s": q},
-            )
-            if resp.status_code != 200:
-                return []
-            body = resp.text
-            for m in _PRICENA_BTN_RE.finditer(body):
-                pname = _clean_html_text(m.group(1))
-                sname = _clean_html_text(m.group(2)) or "Pricena Egypt"
-                slug = html.unescape(m.group(3)).strip().lstrip("/")
-                if not pname or not slug:
-                    continue
-                asin_m = _ASIN_RE.search(pname)
-                if asin_m and "amazon" in sname.lower():
-                    url = f"https://www.amazon.eg/dp/{asin_m.group(1)}"
-                    pname = _ASIN_RE.sub("", pname).strip(" -·")
-                else:
-                    url = f"https://eg.pricena.com/{lang_seg}/product/{slug}"
-                if url in seen_urls:
-                    continue
-                window_start = max(0, m.start() - 600)
-                window_txt = _clean_html_text(body[window_start : m.end() + 120])
-                price_dec = _parse_snippet_currency_price(window_txt)
-                price_hint = f"{price_dec:.2f} EGP" if price_dec else ""
-                seen_urls.add(url)
-                results.append(
-                    {
-                        "title": f"{pname} - {sname}",
-                        "url": url,
-                        "snippet": f"Store: {sname}. Product: {pname}. {price_hint} {window_txt[:180]}".strip(),
-                    }
-                )
-                if len(results) >= limit:
-                    break
-    except httpx.HTTPError as exc:
-        logger.warning("Pricena search failed (%s)", type(exc).__name__)
-    return results
-
-
-async def _fetch_spinneys_results(query: str, limit: int = 4) -> list[dict[str, str]]:
-    q = query.strip()
-    if not q:
-        return []
-    is_ar = any("\u0600" <= ch <= "\u06FF" for ch in q)
-    lang_seg = "ar" if is_ar else "en"
-    results: list[dict[str, str]] = []
-    seen_urls: set[str] = set()
-    try:
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(7.0, connect=4.0),
-            follow_redirects=True,
-            headers=_BROWSER_HEADERS,
-        ) as client:
-            resp = await client.get(
-                f"https://spinneys-egypt.com/{lang_seg}/search",
-                params={"q": q},
-            )
-            if resp.status_code != 200:
-                return []
-            cleaned = _SCRIPT_STYLE_RE.sub(" ", resp.text)
-            link_re = re.compile(
-                r'<a[^>]*href="((?:https://spinneys-egypt\.com)?/(?:ar|en)/product[s]?/[^"?#]+)"[^>]*>',
-                re.IGNORECASE,
-            )
-            for m in link_re.finditer(cleaned):
-                rel = html.unescape(m.group(1)).strip()
-                url = rel if rel.startswith("http") else f"https://spinneys-egypt.com{rel}"
-                if url in seen_urls:
-                    continue
-                ctx = _clean_html_text(cleaned[m.end() : m.end() + 900])
-                price_dec = _parse_snippet_currency_price(ctx)
-                if price_dec is None or price_dec < _MIN_VALID_EGP_PRICE:
-                    continue
-                price_match = re.search(
-                    r"(?:[0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?\s*(?:egp|l\.e\.?|ج\.م\.?|جنيه)|(?:egp|l\.e\.?|ج\.م\.?|جنيه)\s*[0-9]+)",
-                    ctx,
-                    re.IGNORECASE,
-                )
-                title_part = ctx[: price_match.start()].strip() if price_match else ""
-                if len(title_part) < 2 or title_part.startswith("<"):
-                    continue
-                title_clean = title_part[:110].strip(" -·|")
-                seen_urls.add(url)
-                results.append(
-                    {
-                        "title": f"{title_clean} - Spinneys Egypt",
-                        "url": url,
-                        "snippet": f"Store: Spinneys Egypt. Product: {title_clean}. Price: {price_dec:.2f} EGP. {ctx[:140]}",
-                    }
-                )
-                if len(results) >= limit:
-                    break
-    except httpx.HTTPError as exc:
-        logger.warning("Spinneys search failed (%s)", type(exc).__name__)
-    return results
-
-
-async def _fetch_2b_results(query: str, limit: int = 4) -> list[dict[str, str]]:
-    q = query.strip()
-    if not q:
-        return []
-    is_ar = any("\u0600" <= ch <= "\u06FF" for ch in q)
-    lang_seg = "ar" if is_ar else "en"
-    results: list[dict[str, str]] = []
-    seen_urls: set[str] = set()
-    try:
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(7.0, connect=4.0),
-            follow_redirects=True,
-            headers=_BROWSER_HEADERS,
-        ) as client:
-            resp = await client.get(
-                f"https://2b.com.eg/{lang_seg}/catalogsearch/result/",
-                params={"q": q},
-            )
-            if resp.status_code != 200:
-                return []
-            for url_raw, title_raw, price_raw in _2B_ITEM_RE.findall(resp.text):
-                url = html.unescape(url_raw).strip()
-                title = _clean_html_text(title_raw)
-                price_dec = _parse_egp_decimal(price_raw)
-                if not url.startswith("http") or url in seen_urls or not title or not price_dec:
-                    continue
-                seen_urls.add(url)
-                results.append(
-                    {
-                        "title": f"{title} - 2B Egypt",
-                        "url": url,
-                        "snippet": f"Store: 2B Egypt. Product: {title}. Price: {price_dec:.2f} EGP.",
-                    }
-                )
-                if len(results) >= limit:
-                    break
-    except httpx.HTTPError as exc:
-        logger.warning("2B Egypt search failed (%s)", type(exc).__name__)
-    return results
-
-
 async def _fetch_ddg_results(query: str, limit: int = 8) -> list[dict[str, str]]:
     results: list[dict[str, str]] = []
     seen_urls: set[str] = set()
@@ -589,67 +522,15 @@ async def _extract_web_offers_with_llm(
         return []
 
 
-_AR_UNIT_PREFIX_RE = re.compile(
-    r"^\s*(?:[0-9٠-٩]+\s*)?(?:كيلو|نصف\s+كيلو|نص\s+كيلو|جرام|جم|لتر|علبة|زجاجة|كيس|باكو)\s+",
-    re.IGNORECASE,
-)
-
-
-async def _gather_multi_source_results(
-    intent: Any, q: str, brand: str | None
-) -> list[dict[str, str]]:
-    raw_search_text = (getattr(intent, "search_text", None) or q).strip()
-    core_ar_noun = _AR_UNIT_PREFIX_RE.sub("", raw_search_text).strip()
-    prod_type = (getattr(intent, "product_type", None) or "").replace("_", " ").strip()
-    category = (getattr(intent, "category", None) or "").lower()
-    en_query = f"{brand} {prod_type}".strip() if brand and prod_type else prod_type
-
-    spinneys_q = core_ar_noun or raw_search_text
-    if category in ("food", "grocery", "groceries", "supermarket", "drinks"):
-        tasks = [
-            _fetch_spinneys_results(spinneys_q, limit=5),
-            _fetch_spinneys_results(en_query, limit=4) if en_query else _fetch_spinneys_results(raw_search_text, limit=2),
-            _fetch_pricena_results(spinneys_q, limit=4),
-            _fetch_ddg_results(f"{q} official store price EGP", limit=5),
-        ]
-    else:
-        tasks = [
-            _fetch_pricena_results(raw_search_text, limit=5),
-            _fetch_2b_results(raw_search_text, limit=4),
-            _fetch_spinneys_results(spinneys_q, limit=4),
-            _fetch_ddg_results(f"{q} official store price EGP", limit=5),
-        ]
-        if en_query and en_query.lower() != raw_search_text.lower() and en_query not in ("general product", "product"):
-            tasks.append(_fetch_pricena_results(en_query, limit=4))
-            tasks.append(_fetch_2b_results(en_query, limit=4))
-            tasks.append(_fetch_spinneys_results(en_query, limit=3))
-
-    batches = [b for b in await asyncio.gather(*tasks, return_exceptions=True) if isinstance(b, list) and b]
-    merged: list[dict[str, str]] = []
-    seen: set[str] = set()
-    # Round-robin interleave across store sources so no single aggregator crowds out direct stores
-    max_len = max((len(b) for b in batches), default=0)
-    for idx in range(max_len):
-        for batch in batches:
-            if idx >= len(batch):
-                continue
-            item = batch[idx]
-            url = item.get("url", "")
-            if url and url not in seen:
-                seen.add(url)
-                merged.append(item)
-                if len(merged) >= 14:
-                    return merged
-    return merged
-
-
-async def _search_web(intent: Any, brand: str | None) -> list[OfferRow]:
-    q = _build_query(intent, brand)
-    used_query = (getattr(intent, "search_text", None) or q).strip()
-    search_results = await _gather_multi_source_results(intent, q, brand)
+async def _rows_from_search_results(
+    intent: Any,
+    q: str,
+    used_query: str,
+    brand: str | None,
+    search_results: list[dict[str, str]],
+) -> list[OfferRow]:
     if not search_results:
         return []
-
     allowed_urls = {r["url"] for r in search_results}
     extracted = await _extract_web_offers_with_llm(q, search_results, brand)
 
@@ -666,12 +547,14 @@ async def _search_web(intent: Any, brand: str | None) -> list[OfferRow]:
         if url not in allowed_urls or not _is_retail_url(url):
             continue
         price = _parse_egp_decimal(item.get("price_egp"))
-        if price is None or price < _MIN_VALID_EGP_PRICE:
+        if price is None:
+            continue
+        product_name = str(item.get("product_name") or q).strip()
+        if not _is_legitimate_offer(product_name, price, url, intent):
             continue
         delivery_fee = _parse_egp_decimal(item.get("delivery_fee_egp")) or Decimal("0.00")
         host = urlparse(url).netloc.removeprefix("www.") or "Official Store"
         store_name = str(item.get("store_name") or host).strip()
-        product_name = str(item.get("product_name") or q).strip()
         item_brand = str(item.get("brand") or brand or store_name).strip()
         oid = uuid5(NAMESPACE_URL, f"web:{url}:{product_name}")
         raw_specs = item.get("specifications")
@@ -708,21 +591,21 @@ async def _search_web(intent: Any, brand: str | None) -> list[OfferRow]:
     if rows:
         return rows
 
-    # Deterministic fallback directly from search results if LLM extraction fails
     for sr in search_results[:8]:
         url = sr["url"]
         if not _is_retail_url(url):
             continue
         host = urlparse(url).netloc.removeprefix("www.") or "Online Store"
         price = _parse_snippet_currency_price(sr["snippet"])
-        if price is None:
+        title = sr["title"][:120] or q
+        if price is None or not _is_legitimate_offer(title, price, url, intent):
             continue
         oid = uuid5(NAMESPACE_URL, f"web:{url}")
         rows.append(
             OfferRow(
                 offer_id=oid,
                 product_id=uuid5(NAMESPACE_URL, f"web:prod:{url}"),
-                product_name=sr["title"][:120] or q,
+                product_name=title,
                 brand=brand or host.split(".")[0].capitalize(),
                 category=category,
                 product_type=product_type,
@@ -745,18 +628,29 @@ async def _search_web(intent: Any, brand: str | None) -> list[OfferRow]:
     return rows
 
 
+async def _search_web(intent: Any, brand: str | None) -> list[OfferRow]:
+    q = _build_query(intent, brand)
+    used_query = f"{q} official store price EGP"
+    search_results = await _fetch_ddg_results(used_query, limit=8)
+    if not search_results:
+        used_query = q
+        search_results = await _fetch_ddg_results(used_query, limit=8)
+    return await _rows_from_search_results(intent, q, used_query, brand, search_results)
+
+
 async def find_candidates(
     session: AsyncSession, intent: Any, brand: str | None
 ) -> list[OfferRow]:
     req = dict(getattr(intent, "required_attributes", {}) or {})
     explicit_brand = req.pop("brand", None)
     effective_brand = explicit_brand or brand
-    provider = get_settings().catalog_provider
+    settings = get_settings()
+    provider = settings.catalog_provider
 
+    if provider == "serpapi" or (provider == "web" and settings.serpapi_api_key):
+        return await _search_serpapi(intent, effective_brand)
     if provider == "web":
         return await _search_web(intent, effective_brand)
-    if provider == "serpapi":
-        return await _search_serpapi(intent, effective_brand)
     if provider == "rapidapi":
         return await _search_rapidapi(intent, effective_brand)
 

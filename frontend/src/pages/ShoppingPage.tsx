@@ -160,53 +160,54 @@ export default function ShoppingPage({
   >({});
 
   const appliedUiActionsRef = useRef<Set<string>>(new Set());
+  const onLanguageChangedRef = useRef(onLanguageChanged);
+  onLanguageChangedRef.current = onLanguageChanged;
+  const onRefreshBudgetRef = useRef(onRefreshBudget);
+  onRefreshBudgetRef.current = onRefreshBudget;
 
-  const upsertResult = useCallback(
-    (next: ShoppingResult) => {
-      if (
-        next.ui_actions &&
-        !appliedUiActionsRef.current.has(next.request_id)
-      ) {
-        appliedUiActionsRef.current.add(next.request_id);
-        const actions = next.ui_actions;
-        if (typeof actions.preferred_language === "string") {
-          onLanguageChanged?.(actions.preferred_language as PreferredLanguage);
-        }
-        const curPrefs = loadUiPreferences();
-        const nextPrefs: UiPreferences = { ...curPrefs };
-        let prefsChanged = false;
-        for (const key of [
-          "theme",
-          "cursorGlowEnabled",
-          "textSize",
-          "highContrast",
-          "reducedEffects",
-          "reducedMotion",
-        ] as const) {
-          if (key in actions && actions[key] !== undefined) {
-            (nextPrefs as unknown as Record<string, unknown>)[key] = actions[key];
-            prefsChanged = true;
-          }
-        }
-        if (prefsChanged) {
-          try {
-            sessionStorage.setItem("shopwise_ui_prefs", JSON.stringify(nextPrefs));
-          } catch {
-            // Ignore storage errors
-          }
-          applyUiPreferences(nextPrefs);
+  const upsertResult = useCallback((next: ShoppingResult) => {
+    if (
+      next.ui_actions &&
+      !appliedUiActionsRef.current.has(next.request_id)
+    ) {
+      appliedUiActionsRef.current.add(next.request_id);
+      const actions = next.ui_actions;
+      if (typeof actions.preferred_language === "string") {
+        onLanguageChangedRef.current?.(actions.preferred_language as PreferredLanguage);
+      }
+      const curPrefs = loadUiPreferences();
+      const nextPrefs: UiPreferences = { ...curPrefs };
+      let prefsChanged = false;
+      for (const key of [
+        "theme",
+        "cursorGlowEnabled",
+        "textSize",
+        "highContrast",
+        "reducedEffects",
+        "reducedMotion",
+      ] as const) {
+        if (key in actions && actions[key] !== undefined) {
+          (nextPrefs as unknown as Record<string, unknown>)[key] = actions[key];
+          prefsChanged = true;
         }
       }
-      setResults((prev) => {
-        const idx = prev.findIndex((r) => r.request_id === next.request_id);
-        if (idx === -1) return [...prev, next];
-        const copy = [...prev];
-        copy[idx] = next;
-        return copy;
-      });
-    },
-    [onLanguageChanged]
-  );
+      if (prefsChanged) {
+        try {
+          sessionStorage.setItem("shopwise_ui_prefs", JSON.stringify(nextPrefs));
+        } catch {
+          // Ignore storage errors
+        }
+        applyUiPreferences(nextPrefs);
+      }
+    }
+    setResults((prev) => {
+      const idx = prev.findIndex((r) => r.request_id === next.request_id);
+      if (idx === -1) return [...prev, next];
+      const copy = [...prev];
+      copy[idx] = next;
+      return copy;
+    });
+  }, []);
 
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -284,7 +285,7 @@ export default function ShoppingPage({
         upsertResult(finalResult);
         const [msgs] = await Promise.all([
           listMessages(convId),
-          onRefreshBudget(),
+          onRefreshBudgetRef.current(),
         ]);
         if (!controller.signal.aborted) {
           setMessages(msgs);
@@ -340,7 +341,7 @@ export default function ShoppingPage({
             upsertResult(polled);
             const [msgs] = await Promise.all([
               listMessages(convId),
-              onRefreshBudget(),
+              onRefreshBudgetRef.current(),
             ]);
             if (!controller.signal.aborted) {
               setMessages(msgs);
@@ -359,8 +360,11 @@ export default function ShoppingPage({
         }
       }
     },
-    [onRefreshBudget, upsertResult]
+    [upsertResult]
   );
+
+  const attachToRequestRef = useRef(attachToRequest);
+  attachToRequestRef.current = attachToRequest;
 
   useEffect(() => {
     if (conversationId && skipConvLoadRef.current === conversationId) {
@@ -406,7 +410,7 @@ export default function ShoppingPage({
             setResults(loaded);
           }
           if (newest.status === "queued" || newest.status === "running") {
-            void attachToRequest(newest.request_id, conversationId);
+            void attachToRequestRef.current(newest.request_id, conversationId);
           }
         }
       })
@@ -424,18 +428,39 @@ export default function ShoppingPage({
       active = false;
       abortRef.current?.abort();
     };
-  }, [conversationId, attachToRequest]);
+  }, [conversationId]);
 
   const sendMessage = async (text: string) => {
     const trimmed = text.trim();
     if (!trimmed || aiBusy) return;
 
+    const optimisticId = `temp-${Date.now()}`;
+    const optimisticMsg: Message = {
+      id: optimisticId,
+      role: "user",
+      content: trimmed,
+      created_at: new Date().toISOString(),
+    };
+
     setSubmitting(true);
+    setStreaming(true);
     setError(null);
     setLastUserMessage(trimmed);
     setComposer("");
+    setMessages((prev) => [...prev, optimisticMsg]);
     if (textareaRef.current) {
       textareaRef.current.style.height = "auto";
+    }
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => {
+        window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" });
+      });
+    }
+
+    try {
+      localStorage.setItem("eshtrely_onboarded", "1");
+    } catch {
+      // Ignore storage errors
     }
 
     try {
@@ -444,16 +469,24 @@ export default function ShoppingPage({
         message: trimmed,
       });
 
-      await onRefreshConversations();
       if (!conversationId || accepted.conversation_id !== conversationId) {
         skipConvLoadRef.current = accepted.conversation_id;
+        restoredForKeyRef.current = accepted.conversation_id;
         navigate(`/shopping/${accepted.conversation_id}`, { replace: true });
       }
+      void onRefreshConversations().catch(() => {});
       const msgs = await listMessages(accepted.conversation_id);
       setMessages(msgs);
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => {
+          window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "smooth" });
+        });
+      }
 
       void attachToRequest(accepted.request_id, accepted.conversation_id);
     } catch (err) {
+      setStreaming(false);
+      setMessages((prev) => prev.filter((m) => m.id !== optimisticId));
       setError(err instanceof Error ? err.message : "Failed to send request.");
     } finally {
       setSubmitting(false);
@@ -548,13 +581,19 @@ export default function ShoppingPage({
     }
   };
 
+  const resizeRafRef = useRef<number>(0);
+
   const handleComposerChange = (value: string) => {
     setComposer(value);
-    const el = textareaRef.current;
-    if (el) {
-      el.style.height = "auto";
-      el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
-    }
+    if (typeof requestAnimationFrame !== "function") return;
+    cancelAnimationFrame(resizeRafRef.current);
+    resizeRafRef.current = requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (el) {
+        el.style.height = "auto";
+        el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
+      }
+    });
   };
 
   const handleAcceptProposal = async (
@@ -1030,7 +1069,7 @@ export default function ShoppingPage({
             return (
               <>
                 {loading ? (
-                  <p className="muted">Loading conversation...</p>
+                  <p className="muted">{st.loadingConversation}</p>
                 ) : messages.length === 0 ? (
                   <div className="chat-empty-state">
                     <div className="welcome-brand-badge">
